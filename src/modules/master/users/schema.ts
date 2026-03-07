@@ -18,7 +18,7 @@ export const schema: ISchema[] = [
     indexes: [],
     schema: {
       bsonType: 'object',
-      required: ['email', 'username', 'name'],
+      required: ['email', 'username'],
       additionalProperties: false,
       properties: {
         _id: {

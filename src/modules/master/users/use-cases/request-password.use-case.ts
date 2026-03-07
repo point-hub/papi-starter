@@ -110,7 +110,7 @@ export class RequestPasswordUseCase extends BaseUseCase<IInput, IDeps, void> {
       subject: 'Request reset password',
       template: 'modules/master/users/emails/request-password.hbs',
       context: {
-        name: users.data[0].name,
+        username: users.data[0].username,
         code: linkResetPassword.code,
         url: linkResetPassword.url,
       },
