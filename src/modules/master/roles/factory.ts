@@ -12,7 +12,6 @@ export default class RoleFactory extends BaseFactory<IRole> {
 
   definition() {
     return {
-      code: 'EXAMPLE/' + faker.number.int({ min: 1, max: 99999 }).toString().padStart(5, '0'),
       name: faker.person.fullName(),
       notes: faker.lorem.words(),
       permissions: undefined, // injected

@@ -13,20 +13,16 @@ import { collectionName } from './entity';
 export const schema: ISchema[] = [
   {
     collection: collectionName,
-    unique: [['code'], ['name']],
+    unique: [['name']],
     uniqueIfExists: [],
     indexes: [],
     schema: {
       bsonType: 'object',
-      required: ['code', 'name'],
+      required: ['name'],
       properties: {
         _id: {
           bsonType: 'objectId',
           description: 'Unique ID for the document.',
-        },
-        code: {
-          bsonType: 'string',
-          description: 'The code of the role entity.',
         },
         name: {
           bsonType: 'string',

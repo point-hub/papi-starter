@@ -29,7 +29,6 @@ export const seed = async (dbConnection: IDatabase, options: Record<string, unkn
   console.info('[seed] roles');
   const roleFactory = new RoleFactory(dbConnection, options);
   roleFactory.state({
-    code: 'ROLE/0001',
     name: 'admin',
     notes: '',
     permissions,

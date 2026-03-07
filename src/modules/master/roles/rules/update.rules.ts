@@ -4,7 +4,6 @@
  */
 
 export const updateRules = {
-  code: ['sometimes', 'required', 'string'],
   name: ['sometimes', 'required', 'string'],
   notes: ['string'],
 };

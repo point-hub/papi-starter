@@ -19,7 +19,6 @@ export interface IDeps {
 
 export interface ISuccessData {
   _id: string
-  code: string
   name: string
   notes?: string
   permissions?: string[]
@@ -56,7 +55,6 @@ export class RetrieveUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
     // Return a success response.
     return this.success({
       _id: response._id,
-      code: response.code,
       name: response.name,
       notes: response.notes,
       permissions: response.permissions,

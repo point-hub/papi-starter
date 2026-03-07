@@ -12,7 +12,6 @@ export interface IRetrieveRepository {
 
 export interface IRetrieveOutput {
   _id: string
-  code: string
   name: string
   notes: string
   permissions: string[]
@@ -41,7 +40,6 @@ export class RetrieveRepository implements IRetrieveRepository {
 
     return {
       _id: response.data[0]._id,
-      code: response.data[0].code,
       name: response.data[0].name,
       notes: response.data[0].notes,
       permissions: response.data[0].permissions,
@@ -98,7 +96,6 @@ export class RetrieveRepository implements IRetrieveRepository {
       {
         $project: {
           _id: 1,
-          code: 1,
           name: 1,
           notes: 1,
           permissions: 1,

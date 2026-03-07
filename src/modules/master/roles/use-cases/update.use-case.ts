@@ -49,7 +49,6 @@ export interface ISuccessData {
  * - Check whether the user is authorized to perform this action
  * - Check if the record exists
  * - Normalizes data (trim).
- * - Validate uniqueness: single unique code field.
  * - Validate uniqueness: single unique name field.
  * - Reject update when no fields have changed
  * - Save the data to the database.
@@ -73,22 +72,11 @@ export class UpdateUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
 
     // Normalizes data (trim).
     const roleEntity = new RoleEntity({
-      code: input.data?.code,
       name: input.data?.name,
       notes: input.data?.notes,
       permissions: input.data?.permissions,
       is_archived: input.data?.is_archived,
     });
-
-    // Validate uniqueness: single unique code field.
-    const uniqueCodeErrors = await this.deps.uniqueValidationService.validate(
-      collectionName,
-      { code: input.data?.code },
-      { except: { _id: input.filter._id } },
-    );
-    if (uniqueCodeErrors) {
-      return this.fail({ code: 422, message: 'Validation failed due to duplicate values.', errors: uniqueCodeErrors });
-    }
 
     // Validate uniqueness: single unique name field.
     const uniqueNameErrors = await this.deps.uniqueValidationService.validate(
@@ -117,7 +105,7 @@ export class UpdateUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
       operation_id: this.deps.auditLogService.generateOperationId(),
       entity_type: collectionName,
       entity_id: input.filter._id,
-      entity_ref: `[${retrieveResponse.code}] ${retrieveResponse.name}`,
+      entity_ref: retrieveResponse.name!,
       actor_type: 'user',
       actor_id: input.authUser._id,
       actor_name: input.authUser.username,

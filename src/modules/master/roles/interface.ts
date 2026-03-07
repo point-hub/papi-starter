@@ -1,6 +1,5 @@
 export interface IRole {
   _id?: string
-  code?: string
   name?: string
   notes?: string | null
   permissions?: string[]

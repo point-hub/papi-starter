@@ -4,7 +4,6 @@
  */
 
 export const createRules = {
-  code: ['required', 'string'],
   name: ['required', 'string'],
   notes: ['string'],
 };

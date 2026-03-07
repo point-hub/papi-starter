@@ -18,7 +18,6 @@ export interface IDeps {
 export interface ISuccessData {
   data: {
     _id?: string
-    code?: string
     name?: string
     notes?: string
     permissions?: string[]
@@ -64,7 +63,6 @@ export class RetrieveManyUseCase extends BaseUseCase<IInput, IDeps, ISuccessData
       data: response.data.map(item => {
         const mapped = {
           _id: item._id,
-          code: item.code,
           name: item.name,
           notes: item.notes,
           permissions: item.permissions,

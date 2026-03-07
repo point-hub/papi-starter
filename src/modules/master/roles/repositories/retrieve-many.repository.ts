@@ -39,7 +39,6 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
       data: response.data.map(item => {
         return {
           _id: item._id,
-          code: item.code,
           name: item.name,
           notes: item.notes,
           permissions: item.permissions,
@@ -62,7 +61,7 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
     // General search across multiple fields
     if (query?.['search.all']) {
       const searchRegex = { $regex: query?.['search.all'], $options: 'i' };
-      const fields = ['code', 'name', 'notes'];
+      const fields = ['name', 'notes'];
       filters.push({
         $or: fields.map((field) => ({ [field]: searchRegex })),
       });
@@ -73,7 +72,6 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
 
     BaseMongoDBQueryFilters.addBooleanFilter(filters, 'is_archived', query?.['search.is_archived']);
 
-    BaseMongoDBQueryFilters.addRegexFilter(filters, 'code', query?.['search.code']);
     BaseMongoDBQueryFilters.addRegexFilter(filters, 'name', query?.['search.name']);
     BaseMongoDBQueryFilters.addRegexFilter(filters, 'notes', query?.['search.notes']);
 
@@ -114,7 +112,6 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
       {
         $project: {
           _id: 1,
-          code: 1,
           name: 1,
           notes: 1,
           permissions: 1,

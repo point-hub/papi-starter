@@ -5,7 +5,6 @@ import type { IUniqueValidationService } from '@/modules/_shared/services/unique
 import type { IUserAgent } from '@/modules/_shared/types/user-agent.type';
 import type { IAblyService } from '@/modules/ably/services/ably.service';
 import type { IAuditLogService } from '@/modules/audit-logs/services/audit-log.service';
-import type { ICodeGeneratorService } from '@/modules/counters/services/code-generator.service';
 import type { IAuthUser } from '@/modules/master/users/interface';
 
 import { collectionName, RoleEntity } from '../entity';
@@ -16,7 +15,6 @@ export interface IInput {
   authUser: IAuthUser
   userAgent: IUserAgent
   data: {
-    code: string
     name: string
     notes: string
     permissions: string[]
@@ -28,7 +26,6 @@ export interface IDeps {
   ablyService: IAblyService
   auditLogService: IAuditLogService
   authorizationService: IAuthorizationService
-  codeGeneratorService: ICodeGeneratorService
   uniqueValidationService: IUniqueValidationService
 }
 
@@ -42,7 +39,6 @@ export interface ISuccessData {
  * Responsibilities:
  * - Check whether the user is authorized to perform this action.
  * - Normalizes data (trim).
- * - Validate uniqueness: single unique code field.
  * - Validate uniqueness: single unique name field.
  * - Save the data to the database.
  * - Increment the code counter.
@@ -60,7 +56,6 @@ export class CreateUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
 
     // Normalizes data (trim).
     const roleEntity = new RoleEntity({
-      code: input.data.code,
       name: input.data.name,
       notes: input.data.notes,
       permissions: input.data.permissions,
@@ -68,12 +63,6 @@ export class CreateUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
       created_at: new Date(),
       created_by_id: input.authUser._id,
     });
-
-    // Validate uniqueness: single unique code field.
-    const uniqueCodeErrors = await this.deps.uniqueValidationService.validate(collectionName, { code: input.data.code });
-    if (uniqueCodeErrors) {
-      return this.fail({ code: 422, message: 'Validation failed due to duplicate values.', errors: uniqueCodeErrors });
-    }
 
     // Validate uniqueness: single unique name field.
     const uniqueNameErrors = await this.deps.uniqueValidationService.validate(collectionName, { name: input.data.name });
@@ -84,16 +73,13 @@ export class CreateUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
     // Save the data to the database.
     const createResponse = await this.deps.createRepository.handle(roleEntity.data);
 
-    // Increment the code counter.
-    await this.deps.codeGeneratorService.increment(collectionName);
-
     // Create an audit log entry for this operation.
     const changes = this.deps.auditLogService.buildChanges({}, roleEntity.data);
     const dataLog = {
       operation_id: this.deps.auditLogService.generateOperationId(),
       entity_type: collectionName,
       entity_id: createResponse.inserted_id,
-      entity_ref: `[${input.data.code}] ${input.data.name}`,
+      entity_ref: input.data.name,
       actor_type: 'user',
       actor_id: input.authUser._id,
       actor_name: input.authUser.username,

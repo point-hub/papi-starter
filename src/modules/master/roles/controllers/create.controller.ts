@@ -5,7 +5,6 @@ import { SchemaUniqueValidationService } from '@/modules/_shared/services/schema
 import { UniqueValidationService } from '@/modules/_shared/services/unique-validation.service';
 import { AblyService } from '@/modules/ably/services/ably.service';
 import { AuditLogService } from '@/modules/audit-logs/services/audit-log.service';
-import { CodeGeneratorService } from '@/modules/counters/services/code-generator.service';
 
 import { CreateRepository } from '../repositories/create.repository';
 import { createRules } from '../rules/create.rules';
@@ -24,7 +23,6 @@ export const createController: IController = async (controllerInput: IController
     // Initialize repositories and utilities
     const createRepository = new CreateRepository(controllerInput.dbConnection, { session });
     const auditLogService = new AuditLogService(controllerInput.dbConnection, { session });
-    const codeGeneratorService = new CodeGeneratorService(controllerInput.dbConnection, { session });
     const uniqueValidationService = new UniqueValidationService(controllerInput.dbConnection, { session });
 
     // Initialize use case with dependencies
@@ -33,7 +31,6 @@ export const createController: IController = async (controllerInput: IController
       ablyService: AblyService,
       auditLogService,
       authorizationService: AuthorizationService,
-      codeGeneratorService,
       uniqueValidationService,
     });
 

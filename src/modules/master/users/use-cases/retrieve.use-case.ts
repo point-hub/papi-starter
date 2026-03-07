@@ -18,7 +18,6 @@ export interface ISuccessData {
   notes: string
   role: {
     _id: string
-    code: string
     name: string
     permissions: string[]
   }

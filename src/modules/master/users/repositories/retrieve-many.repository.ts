@@ -64,7 +64,7 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
     // General search across multiple fields
     if (query?.['search.all']) {
       const searchRegex = { $regex: query?.['search.all'], $options: 'i' };
-      const fields = ['username', 'name', 'email', 'role.code', 'role.name'];
+      const fields = ['username', 'name', 'email', 'role.name'];
       filters.push({
         $or: fields.map((field) => ({ [field]: searchRegex })),
       });
@@ -74,7 +74,6 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
     BaseMongoDBQueryFilters.addRegexFilter(filters, 'username', query?.['search.username']);
     BaseMongoDBQueryFilters.addRegexFilter(filters, 'name', query?.['search.name']);
     BaseMongoDBQueryFilters.addRegexFilter(filters, 'email', query?.['search.email']);
-    BaseMongoDBQueryFilters.addRegexFilter(filters, 'role.code', query?.['search.role.code']);
     BaseMongoDBQueryFilters.addRegexFilter(filters, 'role.name', query?.['search.role.name']);
 
     BaseMongoDBQueryFilters.addBooleanFilter(filters, 'is_archived', query?.['search.is_archived']);

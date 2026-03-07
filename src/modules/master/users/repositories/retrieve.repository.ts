@@ -21,7 +21,6 @@ export interface IRetrieveOutput {
   password?: string
   role: {
     _id: string
-    code: string
     name: string
     permissions: string[]
   }
@@ -71,7 +70,6 @@ export class RetrieveRepository implements IRetrieveRepository {
       notes: result.notes as string,
       role: {
         _id: result.role._id as string,
-        code: result.role.code as string,
         name: result.role.name as string,
         permissions: result.role.permissions as string[],
       },
