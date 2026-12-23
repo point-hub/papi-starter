@@ -85,8 +85,6 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
       ...this.pipeGroupByOperationID(),
     ];
 
-    logger.debug('pipeline', { data: pipeline });
-
     const response = await mongoService.retrievePaginated<IRetrieveOutput>(AUDIT_LOGS_MODULE.COLLECTION, pipeline, {
       page: query?.page,
       pageSize: query?.page_size,

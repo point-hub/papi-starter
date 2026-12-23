@@ -50,6 +50,7 @@ export default class DbSeedCommand extends BaseCommand {
     await this.resetCollection(COLLECTIONS.ROLES, options);
     await this.resetCollection(COLLECTIONS.USERS, options);
     await this.resetCollection(COLLECTIONS.SETTINGS, options);
+    await this.resetCollection(COLLECTIONS.EXAMPLES, options);
   }
 
   private async resetCollection(name: string, options: Record<string, unknown>) {
