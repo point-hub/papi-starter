@@ -1,13 +1,20 @@
 import 'express';
 
 import type { IMakeControllerInput, IMakeMiddlewareInput } from '@point-hub/papi';
-import type { NextFunction, Request, Response } from 'express';
+import type { IAppMiddleware } from '@point-hub/papi/lib/src/interfaces/types';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
-import type { IAuthUser } from './modules/master/users/interface';
+import type { IIdempotencyRef } from './modules/idempotency/services/idempotency.service';
+import type { IAuthUser } from './modules/users/entities/entity';
 
 declare module 'express-serve-static-core' {
   interface Request {
-    authUser: IAuthUser
+    authUser: IAuthUser | null
+    idempotency?: {
+      ref: IIdempotencyRef
+      requestHash: string
+    }
+    requestId: string
   }
 }
 
@@ -18,7 +25,8 @@ export const makeController = (makeControllerInput: IMakeControllerInput) => {
         req,
         res,
         next,
-        dbConnection: makeControllerInput.dbConnection,
+        mongoClient: makeControllerInput.mongoClient,
+        database: makeControllerInput.database,
       });
     } catch (error) {
       next(error);
@@ -29,12 +37,21 @@ export const makeController = (makeControllerInput: IMakeControllerInput) => {
 export const makeMiddleware = (makeMiddlewareInput: IMakeMiddlewareInput) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      await makeMiddlewareInput.middleware({
+      const { middleware, mongoClient, database } = makeMiddlewareInput;
+
+      if (middleware.length >= 2) {
+        await (middleware as RequestHandler)(req, res, next);
+        return;
+      }
+
+      await (middleware as IAppMiddleware)({
         req,
         res,
         next,
-        dbConnection: makeMiddlewareInput.dbConnection,
+        mongoClient,
+        database,
       });
+
       next();
     } catch (error) {
       next(error);

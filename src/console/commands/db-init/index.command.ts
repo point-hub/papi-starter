@@ -1,15 +1,15 @@
 import { fileSearch } from '@point-hub/express-utils';
-import {
-  BaseConsoleCommand,
-  BaseDatabaseConnection,
-  BaseMongoDBConnection,
-  BaseMongoDBHelper,
-  BaseMongoDBQuerystring,
-} from '@point-hub/papi';
+import { BaseCommand, MongoQueryBuilder, MongoService } from '@point-hub/papi';
+import { Db, MongoClient } from 'mongodb';
 
-import mongoDBConfig from '@/config/mongodb';
+import mongoConfig from '@/config/mongodb';
+import { logger } from '@/modules/_shared/utils/logger.utils';
 
-export default class DbInitCommand extends BaseConsoleCommand {
+export default class DbInitCommand extends BaseCommand {
+  private mongoClient: MongoClient;
+  private database: Db;
+  private mongoService: MongoService;
+
   constructor() {
     super({
       name: 'db:init',
@@ -18,57 +18,60 @@ export default class DbInitCommand extends BaseConsoleCommand {
       arguments: [],
       options: [],
     });
+
+    this.mongoClient = new MongoClient(mongoConfig.uri);
+    this.database = this.mongoClient.db(mongoConfig.name);
+    this.mongoService = new MongoService(this.database);
   }
 
   async handle(): Promise<void> {
-    const dbConnection = new BaseDatabaseConnection(new BaseMongoDBConnection(mongoDBConfig.url, mongoDBConfig.name));
     try {
-      await dbConnection.open();
-      const helper = new BaseMongoDBHelper(dbConnection);
+      await this.mongoClient.connect();
       const object = await fileSearch('schema.ts', './src/modules', { maxDeep: 2, regExp: true });
       for (const property in object) {
         const path = `../../../modules/${object[property].path.replace('\\', '/')}`;
         const { schema } = await import(path);
         for (const iterator of schema) {
-          if (!(await helper.isExists(iterator.collection))) {
+          if (!(await this.mongoService.isExists(iterator.collection))) {
             console.info(`[schema] ${iterator.collection} - create collection`);
-            await dbConnection.createCollection(iterator.collection, { collation: { locale: 'en', strength: 2 } });
+            await this.database.createCollection(iterator.collection, { collation: { locale: 'en', strength: 2 } });
           }
 
           console.info(`[schema] ${iterator.collection} - update schema`);
-          await dbConnection.updateSchema(iterator.collection, iterator.schema);
+          await this.mongoService.updateSchema(iterator.collection, iterator.schema);
 
           for (const unique of iterator.unique) {
             if (unique.length) {
               console.info(`[schema] ${iterator.collection} - create unique attribute "${unique}"`);
-              await helper.createUnique(iterator.collection, BaseMongoDBQuerystring.convertFieldObject(unique, -1));
+              await this.mongoService.createUnique(iterator.collection, MongoQueryBuilder.createProjection(unique, -1));
             }
           }
 
           for (const unique of iterator.uniqueIfExists) {
             if (unique.length) {
               console.info(`[schema] ${iterator.collection} - create unique attribute "${unique}"`);
-              await helper.createUniqueIfNotNull(
+              await this.mongoService.createUniqueIfNotNull(
                 iterator.collection,
-                BaseMongoDBQuerystring.convertFieldObject(unique, -1),
+                MongoQueryBuilder.createProjection(unique, -1),
               );
             }
           }
 
           for (const index of iterator.indexes) {
             console.info(`[schema] ${iterator.collection} - create index attribute "${index.spec}"`);
-            await helper.createIndex(
+            await this.mongoService.createIndex(
               iterator.collection,
-              BaseMongoDBQuerystring.convertFieldObject(index.spec, -1),
+              MongoQueryBuilder.createProjection(index.spec, -1),
               index.options,
             );
           }
         }
       }
-    } catch (error) {
-      console.error(error);
+    } catch (error: unknown) {
+      logger.debug(error ? error.toString() : '', { data: error });
+      throw error;
     } finally {
-      dbConnection.close();
+      this.mongoClient.close();
     }
   }
 }

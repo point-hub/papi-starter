@@ -1,12 +1,15 @@
 import { BaseUseCase, type IUseCaseOutputFailed, type IUseCaseOutputSuccess } from '@point-hub/papi';
 
-import type { IAuthorizationService } from '@/modules/_shared/services/authorization.service';
-import type { IAuthUser } from '@/modules/master/users/interface';
+import { ERROR_MESSAGES } from '@/modules/_shared/constants/error.constants';
+import { hasAccess } from '@/modules/_shared/utils/authorization.utils';
+import { logger } from '@/modules/_shared/utils/logger.utils';
+import type { IAuthUser } from '@/modules/users/entities/entity';
 
 import type { IRetrieveRepository } from '../repositories/retrieve.repository';
 
 export interface IInput {
-  authUser: IAuthUser
+  authUser: IAuthUser | null
+  requestId: string
   filter: {
     _id: string
   }
@@ -14,7 +17,6 @@ export interface IInput {
 
 export interface IDeps {
   retrieveRepository: IRetrieveRepository
-  authorizationService: IAuthorizationService
 }
 
 export interface ISuccessData {
@@ -61,54 +63,35 @@ export interface ISuccessData {
   created_at?: Date
 }
 
-/**
- * Use case: Retrieve one.
- *
- * Responsibilities:
- * - Check whether the user is authorized to perform this action
- * - Retrieve a single data record from the database.
- * - Return a success response.
- */
 export class RetrieveUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
   async handle(input: IInput): Promise<IUseCaseOutputSuccess<ISuccessData> | IUseCaseOutputFailed> {
-    // Check whether the user is authorized to perform this action
-    const isAuthorized = this.deps.authorizationService.hasAccess(input.authUser.role?.permissions, 'audit-logs:read');
-    if (!isAuthorized) {
-      return this.fail({ code: 403, message: 'You do not have permission to perform this action.' });
+    const log = logger.withContext({
+      request_id: input.requestId,
+      module: 'Audit Logs',
+      feature: 'Retrieve',
+      layer: 'UseCase',
+    });
+
+    log.debug('Verify that the user is logged in.');
+    if (!input.authUser) {
+      log.error('Unauthenticated request. User is not logged in.');
+      return this.fail({ code: 401, message: ERROR_MESSAGES.UNAUTHENTICATED });
     }
 
-    // Retrieve a single data record from the database.
+    log.debug('Verify that the user has permission to perform this action.');
+    if (!hasAccess(input.authUser.role?.permissions, 'audit-logs:read')) {
+      log.error('Forbidden request. User does not have permission "audit-logs:read".');
+      return this.fail({ code: 403, message: ERROR_MESSAGES.FORBIDDEN });
+    }
+
+    log.debug('Retrieve an audit log by its _id.');
     const response = await this.deps.retrieveRepository.handle(input.filter._id);
     if (!response) {
-      return this.fail({
-        code: 404,
-        message: 'The requested data does not exist.',
-      });
+      log.error(`Requested resource "${input.filter._id}" was not found.`);
+      return this.fail({ code: 404, message: ERROR_MESSAGES.NOT_FOUND });
     }
 
-    // Return a success response.
-    return this.success({
-      _id: response._id,
-      operation_id: response.operation_id,
-      entity_type: response.entity_type,
-      entity_id: response.entity_id,
-      entity_ref: response.entity_ref,
-      actor_type: response.actor_type,
-      actor_id: response.actor_id,
-      actor_name: response.actor_name,
-      actor: {
-        _id: response.actor._id,
-        username: response.actor.username,
-        name: response.actor.name,
-        email: response.actor.email,
-      },
-      action: response.action,
-      module: response.module,
-      system_reason: response.system_reason,
-      user_reason: response.user_reason,
-      changes: response.changes,
-      metadata: response.metadata,
-      created_at: response.created_at,
-    });
+    log.debug('Return a success response.');
+    return this.success(response);
   }
 }

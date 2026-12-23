@@ -3,23 +3,41 @@
  *
  * https://www.mongodb.com/docs/current/core/schema-validation/update-schema-validation/
  * https://www.mongodb.com/docs/drivers/node/current/fundamentals/indexes/
- * https://www.mongodb.com/developer/products/mongodb/mongodb-schema-design-best-practices/
  */
 
 import type { ISchema } from '@point-hub/papi';
 
-import { collectionName } from './entity';
+import { EXAMPLES_MODULE } from './constants';
 
+/**
+ * Defines the database schema and validation rules for the examples collection.
+ *
+ * Includes unique constraints, conditional unique constraints, indexes,
+ * and MongoDB document validation.
+ */
 export const schema: ISchema[] = [
   {
-    collection: collectionName,
+    /** MongoDB collection name. */
+    collection: EXAMPLES_MODULE.COLLECTION,
+
+    /** Fields or field combinations that must contain unique values. */
     unique: [['code'], ['name'], ['composite_unique_1', 'composite_unique_2']],
-    uniqueIfExists: [['optional_unique'], ['optional_composite_unique_1', 'optional_composite_unique_2'], ['xxx_composite_unique_1', 'xxx_composite_unique_2']],
+
+    /** Conditional unique constraints applied when the fields exist. */
+    uniqueIfExists: [
+      ['optional_unique'],
+      ['optional_composite_unique_1', 'optional_composite_unique_2'],
+      ['xxx_composite_unique_1', 'xxx_composite_unique_2'],
+    ],
+
+    /** Additional database indexes. */
     indexes: [],
+
+    /** MongoDB JSON Schema validation rules. */
     schema: {
       bsonType: 'object',
       required: ['code', 'name', 'gender', 'composite_unique_1', 'composite_unique_2'],
-      // additionalProperties: false,
+      // additionalProperties: false
       properties: {
         _id: {
           bsonType: 'objectId',

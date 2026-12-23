@@ -1,83 +1,104 @@
-import type { IDatabase, IPipeline } from '@point-hub/papi';
+import { type IPipeline, MongoQueryBuilder } from '@point-hub/papi';
+import { type Db, type FindOneOptions, ObjectId } from 'mongodb';
 
-import { collectionName } from '../entity';
+import { COUNTERS_MODULE } from '../constants';
+import type { ICounter } from '../entities/entity';
 
+/**
+ * Defines the contract for retrieving a single record.
+ */
 export interface IRetrieveRepository {
+  /**
+   * Retrieves a document with its related creator information.
+   *
+   * @param _id - MongoDB document ID.
+   * @returns The formatted document or null if not found.
+   */
   handle(_id: string): Promise<IRetrieveOutput | null>
 }
 
-export interface IRetrieveOutput {
-  _id: string
-  name: string
-  template: string
-  seq: number
-  seq_pad: number
-  notes: string
-  created_at: Date
-}
+/**
+ * Represents the formatted output of a retrieved record.
+ */
+export type IRetrieveOutput = Required<Pick<ICounter,
+  | '_id'
+  | 'name'
+  | 'template'
+  | 'seq'
+  | 'seq_pad'
+  | 'created_at'
+  | 'updated_at'
+>>
 
+/**
+ * Repository for retrieving a single record from MongoDB.
+ *
+ * Provides raw document retrieval and formatted retrieval with
+ * related creator information.
+ */
 export class RetrieveRepository implements IRetrieveRepository {
+  /**
+   * Creates a new retrieve repository instance.
+   *
+   * @param database - MongoDB database instance.
+   * @param options - Optional MongoDB find or aggregation options.
+   */
   constructor(
-    public database: IDatabase,
-    public options?: Record<string, unknown>,
+    public database: Db,
+    public options?: FindOneOptions,
   ) { }
 
+  /**
+   * Retrieves a formatted document by its ID.
+   *
+   * Applies the following aggregation stages:
+   * - Filters the document by ID.
+   * - Joins creator information from the users collection.
+   * - Projects the fields required by the response.
+   *
+   * @param _id - MongoDB document ID.
+   * @returns The formatted document or null if not found.
+   */
   async handle(_id: string): Promise<IRetrieveOutput | null> {
-    const pipeline: IPipeline[] = [];
+    const pipeline: IPipeline[] = [
+      ...this.pipeFilter(_id),
+      ...this.pipeProject(),
+    ];
 
-    pipeline.push(...this.pipeFilter(_id));
-    pipeline.push(...this.pipeJoinUpdatedById());
-    pipeline.push(...this.pipeProject());
+    const response = await this.database.collection(COUNTERS_MODULE.COLLECTION).aggregate<IRetrieveOutput>(pipeline, this.options).toArray();
 
-    const response = await this.database.collection(collectionName).aggregate<IRetrieveOutput>(pipeline, {}, this.options);
-    if (!response || response.data.length === 0) {
+    if (response.length === 0) {
       return null;
     }
 
-    return {
-      _id: response.data[0]._id,
-      name: response.data[0].name,
-      template: response.data[0].template,
-      seq: response.data[0].seq,
-      seq_pad: response.data[0].seq_pad,
-      notes: response.data[0].notes,
-      created_at: response.data[0].created_at,
-    };
+    return MongoQueryBuilder.fromObjectIds(response[0], COUNTERS_MODULE.OBJECT_ID_FIELDS);
   }
 
+  /**
+   * Builds an aggregation match stage to filter a document by ID.
+   *
+   * Converts the provided string ID into a MongoDB ObjectId
+   * when necessary.
+   *
+   * @param _id - MongoDB document ID.
+   * @returns MongoDB aggregation match stage.
+   */
   private pipeFilter(_id: string): IPipeline[] {
-    return [{ $match: { _id } }];
+    return [{
+      $match: {
+        _id: new ObjectId(_id),
+      },
+    }];
   }
 
-  private pipeJoinUpdatedById(): IPipeline[] {
-    return [
-      {
-        $lookup: {
-          from: 'users',
-          let: { userId: '$updated_by_id' },
-          pipeline: [
-            { $match: { $expr: { $eq: ['$_id', '$$userId'] } } },
-            {
-              $project: {
-                _id: 1,
-                name: 1,
-                username: 1,
-                email: 1,
-              },
-            },
-          ],
-          as: 'updated_by',
-        },
-      },
-      {
-        $unwind: {
-          path: '$updated_by',
-          preserveNullAndEmptyArrays: true,
-        },
-      },
-    ];
-  }
-
+  /**
+   * Builds the aggregation projection stage.
+   *
+   * Includes only the fields required by the retrieve response,
+   * excluding all other fields from the response document.
+   *
+   * @returns MongoDB projection stage.
+   */
   private pipeProject(): IPipeline[] {
     return [
       {
@@ -88,7 +109,7 @@ export class RetrieveRepository implements IRetrieveRepository {
           seq: 1,
           seq_pad: 1,
           created_at: 1,
-          created_by_id: 1,
+          updated_at: 1,
         },
       },
     ];

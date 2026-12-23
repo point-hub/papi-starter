@@ -9,6 +9,7 @@ type TestCase = {
   name: string;
   time: number;
   failed: boolean;
+  failureMessage?: string;
 };
 
 type XmlAttributes = {
@@ -17,7 +18,11 @@ type XmlAttributes = {
 };
 
 type XmlFailure = {
-  _: string;
+  _?: string;
+  $?: {
+    message?: string;
+    type?: string;
+  };
 };
 
 type XmlTestCase = {
@@ -35,6 +40,32 @@ type XmlTestSuites = {
   testsuites: {
     testsuite: XmlTestSuite[];
   };
+};
+
+/* ---------- Constants ---------- */
+
+const MAX_MESSAGE_LENGTH = 200;
+const ANSI_PATTERN = new RegExp(String.raw`\u001b\[[0-9;]*m`, 'g');
+
+/* ---------- Helpers ---------- */
+
+/**
+ * Builds a short, single-line reason for a failure.
+ * Uses the failure text, then the `message` attribute, then the `type` attribute.
+ */
+const getFailureMessage = (failure: XmlFailure | undefined): string => {
+  const raw = failure?._ ?? failure?.$?.message ?? failure?.$?.type ?? '';
+
+  const firstLine =
+    raw
+      .replace(ANSI_PATTERN, '')
+      .split('\n')
+      .map(line => line.trim())
+      .find(line => line.length > 0) ?? 'No failure message';
+
+  return firstLine.length > MAX_MESSAGE_LENGTH
+    ? `${firstLine.slice(0, MAX_MESSAGE_LENGTH)}...`
+    : firstLine;
 };
 
 /**
@@ -55,11 +86,14 @@ const collectTestCases = (
   // Collect testcases at this level
   if (suite.testcase) {
     for (const test of suite.testcase) {
+      const failed = Boolean(test.failure && test.failure.length > 0);
+
       results.push({
         suite: currentName,
         name: test.$.name ?? '(unnamed test)',
         time: Number(test.$.time ?? 0) * 1000,
-        failed: Boolean(test.failure && test.failure.length > 0),
+        failed,
+        failureMessage: failed ? getFailureMessage(test.failure?.[0]) : undefined,
       });
     }
   }
@@ -72,6 +106,21 @@ const collectTestCases = (
   }
 
   return results;
+};
+
+const groupBySuite = (tests: TestCase[]): Map<string, TestCase[]> => {
+  const grouped = new Map<string, TestCase[]>();
+
+  for (const t of tests) {
+    const list = grouped.get(t.suite);
+    if (list) {
+      list.push(t);
+    } else {
+      grouped.set(t.suite, [t]);
+    }
+  }
+
+  return grouped;
 };
 
 const formatTimestamp = (date: Date, isFormattingFilename = false): string => {
@@ -107,8 +156,9 @@ const generate = async (): Promise<void> => {
     collectTestCases(suite, '', testCases);
   }
 
+  const failedCases = testCases.filter(t => t.failed);
   const total = testCases.length;
-  const failed = testCases.filter(t => t.failed).length;
+  const failed = failedCases.length;
   const passed = total - failed;
 
   /* ---------- PDF ---------- */
@@ -116,6 +166,9 @@ const generate = async (): Promise<void> => {
 
   const doc = new PDFDocument({ margin: 25 });
   doc.pipe(fs.createWriteStream(pdfPath));
+
+  const left = doc.page.margins.left;
+  const contentWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
 
   // Header
   doc.moveDown();
@@ -135,13 +188,56 @@ const generate = async (): Promise<void> => {
   doc.moveTo(25, doc.y).lineTo(575, doc.y).stroke();
   doc.moveDown();
 
+  // Failed tests summary
+  if (failed > 0) {
+    doc
+      .fontSize(11)
+      .font('Helvetica-Bold')
+      .fillColor('red')
+      .text(`FAILED TESTS (${failed})`);
+    doc.moveDown(0.5);
+
+    for (const [suite, tests] of groupBySuite(failedCases)) {
+      doc
+        .fontSize(10)
+        .font('Helvetica-Bold')
+        .fillColor('black')
+        .text(`${suite}  (${tests.length} failed)`, left, doc.y, { width: contentWidth });
+      doc.moveDown(0.25);
+
+      for (const test of tests) {
+        doc
+          .fontSize(10)
+          .font('Helvetica-Bold')
+          .fillColor('red')
+          .text(`[FAIL] ${test.name}`, left + 10, doc.y, { width: contentWidth - 10 });
+
+        doc
+          .fontSize(8)
+          .font('Helvetica')
+          .fillColor('#555555')
+          .text(test.failureMessage ?? '', left + 25, doc.y, { width: contentWidth - 25 });
+
+        doc.moveDown(0.4);
+      }
+
+      doc.moveDown(0.25);
+    }
+
+    doc.x = left;
+    doc.fillColor('black').font('Helvetica');
+
+    doc.moveTo(25, doc.y).lineTo(575, doc.y).stroke();
+    doc.moveDown();
+  }
+
   // Details
   let lastSuite = '';
 
   for (const test of testCases) {
     if (test.suite !== lastSuite) {
       doc.moveDown(0.5);
-      doc.fontSize(10).font('Helvetica-Bold').fillColor('black').text(test.suite);
+      doc.fontSize(10).font('Helvetica-Bold').fillColor('black').text(test.suite, left, doc.y);
       doc.moveDown(0.25);
       lastSuite = test.suite;
     }
@@ -151,17 +247,19 @@ const generate = async (): Promise<void> => {
         .fontSize(10)
         .font('Helvetica-Bold')
         .fillColor('red')
-        .text(`[FAIL] ${test.name}`);
+        .text(`[FAIL] ${test.name}`, left, doc.y);
     } else {
       doc
         .fontSize(10)
         .font('Helvetica')
         .fillColor('black')
-        .text(`[PASS] ${test.name} (${test.time.toFixed(0)} ms)`);
+        .text(`[PASS] ${test.name} (${test.time.toFixed(0)} ms)`, left, doc.y);
     }
   }
 
   doc.end();
+
+  console.log(`PDF report saved to ${pdfPath}`);
 };
 
 generate().catch((err: unknown) => {

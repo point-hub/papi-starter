@@ -3,22 +3,21 @@
  *
  * https://www.mongodb.com/docs/current/core/schema-validation/update-schema-validation/
  * https://www.mongodb.com/docs/drivers/node/current/fundamentals/indexes/
- * https://www.mongodb.com/developer/products/mongodb/mongodb-schema-design-best-practices/
  */
 
 import type { ISchema } from '@point-hub/papi';
 
-import { collectionName } from './entity';
+import { AUDIT_LOGS_MODULE } from './constants';
 
 export const schema: ISchema[] = [
   {
-    collection: collectionName,
+    collection: AUDIT_LOGS_MODULE.COLLECTION,
     unique: [[]],
     uniqueIfExists: [[]],
     indexes: [
       { spec: ['entity_type', 'entity_id', 'created_at'], options: {} },
       { spec: ['actor_name', 'created_at'], options: {} },
-      { spec: ['opeartion_id', 'created_at'], options: {} },
+      { spec: ['operation_id', 'created_at'], options: {} },
     ],
     schema: {
       bsonType: 'object',

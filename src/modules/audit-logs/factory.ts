@@ -1,15 +1,39 @@
 import { faker } from '@faker-js/faker';
-import { BaseFactory, type IDatabase } from '@point-hub/papi';
+import { BaseFactory } from '@point-hub/papi';
+import type { Db } from 'mongodb';
 
-import { type IAuditLog } from './interface';
+import { type IAuditLog } from './entities/entity';
 import { CreateRepository } from './repositories/create.repository';
 import { CreateManyRepository } from './repositories/create-many.repository';
 
+/**
+ * Factory for generating and persisting audit log test data.
+ *
+ * Provides methods to generate individual or multiple audit log records
+ * using Faker and persist them through the corresponding repositories.
+ */
 export default class AuditLogFactory extends BaseFactory<IAuditLog> {
-  constructor(public dbConnection: IDatabase, public options?: Record<string, unknown>) {
+  /**
+   * Creates an audit log factory.
+   *
+   * @param database - MongoDB database instance.
+   * @param options - Default options passed to repository operations.
+   */
+  constructor(public database: Db, public options?: Record<string, unknown>) {
     super();
   }
 
+  /**
+   * Generates a fake audit log record.
+   *
+   * Randomly selects changed fields and generates their before and after
+   * values to simulate an audit log entry.
+   *
+   * Some fields are intentionally left undefined because they are injected
+   * by the application or test setup.
+   *
+   * @returns Generated audit log data.
+   */
   definition() {
     const changeableFields = ['name', 'email', 'status', 'role', 'age'];
     const changedFields = faker.helpers.arrayElements(
@@ -68,13 +92,30 @@ export default class AuditLogFactory extends BaseFactory<IAuditLog> {
     } as IAuditLog;
   }
 
+  /**
+   * Generates and persists a single audit log record.
+   *
+   * Factory default options are merged with the provided insert options.
+   * Provided options take precedence over factory defaults.
+   *
+   * @returns Result of the insert operation.
+   */
   async create() {
-    const createRepository = new CreateRepository(this.dbConnection, this.options);
+    const createRepository = new CreateRepository(this.database, this.options);
     return await createRepository.handle(this.makeOne());
   }
 
+  /**
+   * Generates and persists multiple audit log records.
+   *
+   * Factory default options are merged with the provided bulk write options.
+   * Provided options take precedence over factory defaults.
+   *
+   * @param count - Number of audit log records to generate.
+   * @returns Result of the bulk insert operation.
+   */
   async createMany(count: number) {
-    const createManyRepository = new CreateManyRepository(this.dbConnection, this.options);
+    const createManyRepository = new CreateManyRepository(this.database, this.options);
     return await createManyRepository.handle(this.makeMany(count));
   }
 }

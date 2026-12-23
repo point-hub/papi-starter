@@ -1,37 +1,67 @@
+
 import { type IDocument } from '@point-hub/papi';
-import Validatorjs from 'validatorjs';
-
-import { throwApiError } from '../utils/throw-api-error';
-
-export interface ISchemaUniqueValidationService {
-  validate(document: IDocument, schema: IDocument): void;
-}
-
+import Validatorjs, { type ValidationErrors } from 'validatorjs';
 
 /**
- * Flatten a deeply nested object into dot-notation keys.
- * Example:
- *   { profile: { status: 'ok' } }
- * → { 'profile.status': 'ok' }
+ * Defines the schema validation service contract.
+ */
+export interface ISchemaValidationService {
+  /**
+   * Validates a document against the provided validation schema.
+   *
+   * @param document - Document containing the data to validate.
+   * @param schema - Validatorjs validation rules.
+   * @returns Nothing if validation succeeds.
+   * @throws {ApiError} If validation fails.
+   */
+  validate(document: IDocument, schema: IDocument): ValidationErrors | null;
+}
+
+/**
+ * Flattens a nested object into dot-notation keys.
  *
- * Supports:
- * - Nested objects and arrays
- * - Skips null / undefined gracefully
- * - Prevents circular references
+ * Nested objects are recursively flattened, while arrays are preserved
+ * as values. Undefined properties are skipped.
+ *
+ * Circular references are detected and skipped to prevent infinite recursion.
+ *
+ * @typeParam T - Type of the input object.
+ * @param obj - Object to flatten.
+ * @param parentKey - Parent key used to build dot-notation paths.
+ * @param response - Accumulator containing the flattened properties.
+ * @param seen - WeakSet tracking previously visited objects.
+ * @returns A flattened object with dot-notation keys.
+ *
+ * @example
+ * ```typescript
+ * flattenObject({
+ *   profile: {
+ *     status: 'active',
+ *     address: {
+ *       city: 'Jakarta',
+ *     },
+ *   },
+ * });
+ *
+ * // {
+ * //   'profile.status': 'active',
+ * //   'profile.address.city': 'Jakarta',
+ * // }
+ * ```
  */
 export function flattenObject<T extends object>(
   obj: T,
   parentKey = '',
-  result: Record<string, unknown> = {},
+  response: Record<string, unknown> = {},
   seen = new WeakSet<object>(),
 ): Record<string, unknown> {
   if (obj === null || typeof obj !== 'object') {
-    if (parentKey) result[parentKey] = obj;
-    return result;
+    if (parentKey) response[parentKey] = obj;
+    return response;
   }
 
   // Prevent circular references
-  if (seen.has(obj)) return result;
+  if (seen.has(obj)) return response;
   seen.add(obj);
 
   for (const [key, value] of Object.entries(obj) as [string, unknown][]) {
@@ -40,40 +70,57 @@ export function flattenObject<T extends object>(
     const newKey = parentKey ? `${parentKey}.${key}` : key;
 
     if (Array.isArray(value)) {
-      result[newKey] = value;
+      response[newKey] = value;
     } else if (value !== null && typeof value === 'object') {
-      flattenObject(value as object, newKey, result, seen);
+      flattenObject(value as object, newKey, response, seen);
     } else {
-      result[newKey] = value;
+      response[newKey] = value;
     }
   }
 
-  return result;
+  return response;
 }
 
-// https://github.com/mikeerickson/validatorjs
-export const validate = (document: IDocument, schema: IDocument) => {
+/**
+ * Validates a document against a Validatorjs schema.
+ *
+ * The document is flattened into dot-notation keys before validation.
+ * Attribute names are formatted by replacing spaces with underscores.
+ * Custom username format rules are registered before validation.
+ *
+ * @param document - Document containing the data to validate.
+ * @param schema - Validatorjs validation rules.
+ * @returns Nothing if validation succeeds.
+ * @throws {ApiError} If validation fails with HTTP status 422.
+ */
+export const validate = (document: IDocument, schema: IDocument): ValidationErrors | null => {
   const validation = new Validatorjs(flattenObject(document), schema);
+
   validation.setAttributeFormatter(function (attribute) {
     return attribute.replace(/ /g, '_');
   });
 
   registerUsernameFormatRules();
 
-  if (validation.fails()) {
-    throwApiError(422, { message: 'Validation failed, Please check the highlighted fields.', errors: validation.errors.errors });
-  }
+  return validation.fails() ? validation.errors.errors : null;
 };
 
 /**
- * Static schema validation service (singleton)
+ * Provides schema validation operations through a singleton service.
  */
-export const SchemaUniqueValidationService: ISchemaUniqueValidationService = {
+export const SchemaValidationService: ISchemaValidationService = {
   validate,
 };
 
-export function registerUsernameFormatRules() {
-  // Custom Rule: Username Format (Alphanumeric and Dot only)
+/**
+ * Registers custom Validatorjs rules for username format validation.
+ *
+ * The `username_format` rule accepts strings containing only letters,
+ * numbers, and dots.
+ *
+ * @returns Nothing.
+ */
+export function registerUsernameFormatRules(): void {
   Validatorjs.register(
     'username_format',
     function (value) {

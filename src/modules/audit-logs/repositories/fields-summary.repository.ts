@@ -1,37 +1,87 @@
-import type { IDatabase, IPagination, IPipeline, IQuery } from '@point-hub/papi';
+import { type IPagination, type IPipeline, type IQuery, MongoService } from '@point-hub/papi';
+import { type AggregateOptions, type Db, ObjectId } from 'mongodb';
 
-import { collectionName } from '../entity';
+import { AUDIT_LOGS_MODULE } from '../constants';
 
-export interface IData {
+
+/**
+ * Summary of a field changed in an audit log.
+ */
+export interface IFieldSummaryOutput {
+  /** Name of the field that was changed. */
   field: string
+
+  /** Type of actor who last changed the field. */
   actor_type: string
+
+  /** Identifier of the actor who last changed the field. */
   actor_id: string
+
+  /** Display name of the actor who last changed the field. */
   actor_name: string
+
+  /** Date and time when the field was most recently changed. */
   newest_created_at: Date
 }
 
+/**
+ * Repository contract for retrieving audit log field summaries.
+ */
 export interface IFieldsSummaryRepository {
-  handle(query: IQuery): Promise<IFieldsSummaryOutput>
+  /**
+   * Retrieve a summary of fields changed for a specific entity.
+   *
+   * @param query - Entity filters, pagination, and sorting parameters.
+   * @returns Field summaries and pagination metadata.
+   */
+  handle(query?: IQuery): Promise<IFieldsSummaryOutput>
 }
 
+/**
+ * Output structure for retrieving audit log field summaries.
+ */
 export interface IFieldsSummaryOutput {
-  data: IData[]
+  /** Retrieved field summaries. */
+  data: IFieldSummaryOutput[]
+
+  /** Pagination metadata for the retrieved summaries. */
   pagination: IPagination
 }
 
+/**
+ * Repository for retrieving audit log field summaries.
+ *
+ * Aggregates audit logs to identify which fields have been changed
+ * for a specific entity and provides information about the latest actor
+ * responsible for each field change.
+ */
 export class FieldsSummaryRepository implements IFieldsSummaryRepository {
+  /**
+   * Create a fields summary repository.
+   *
+   * @param database - MongoDB database connection.
+   * @param options - Default MongoDB aggregation options.
+   */
   constructor(
-    public database: IDatabase,
-    public options?: Record<string, unknown>,
+    public database: Db,
+    public options?: AggregateOptions,
   ) { }
 
-  async handle(query: IQuery): Promise<IFieldsSummaryOutput> {
+  /**
+   * Retrieve changed field summaries for a specific entity.
+   *
+   * @param query - Entity filters, pagination, and sorting parameters.
+   * @returns Field summaries and pagination metadata.
+   */
+  async handle(query?: IQuery): Promise<IFieldsSummaryOutput> {
+    const mongoService = new MongoService(this.database);
+
     const pipeline: IPipeline[] = [
       {
         $match: {
           $and: [
             { entity_type: query?.['filter.entity_type'] },
-            { entity_id: query?.['filter.entity_id'] },
+            { entity_id: new ObjectId(query?.['filter.entity_id']) },
           ],
         },
       },
@@ -58,19 +108,13 @@ export class FieldsSummaryRepository implements IFieldsSummaryRepository {
       },
     ];
 
-    const response = await this.database.collection(collectionName).aggregate<IData>(pipeline, query, this.options);
-
-    return {
-      data: response.data.map(item => {
-        return {
-          field: item.field,
-          actor_type: item.actor_type,
-          actor_id: item.actor_id,
-          actor_name: item.actor_name,
-          newest_created_at: item.newest_created_at,
-        };
-      }),
-      pagination: response.pagination,
-    };
+    return await mongoService.retrievePaginated<IFieldSummaryOutput>(AUDIT_LOGS_MODULE.COLLECTION, pipeline, {
+      page: query?.page,
+      pageSize: query?.page_size,
+      sort: query?.sort,
+      aggregateOptions: {
+        ...this.options,
+      },
+    });
   }
 }

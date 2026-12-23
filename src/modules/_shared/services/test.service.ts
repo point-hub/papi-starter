@@ -1,9 +1,9 @@
-import { type IDatabase } from '@point-hub/papi';
+import type { Db } from 'mongodb';
 
 import CounterFactory from '@/modules/counters/factory';
-import RoleFactory from '@/modules/master/roles/factory';
-import UserFactory from '@/modules/master/users/factory';
-import { TokenService } from '@/modules/master/users/services/token.service';
+import RoleFactory from '@/modules/roles/factory';
+import UserFactory from '@/modules/users/factory';
+import { TokenService } from '@/modules/users/services/token.service';
 
 import { getCounters } from '../data/counters';
 
@@ -28,7 +28,7 @@ export interface ITestService {
 
 export class TestService implements ITestService {
   constructor(
-    public database: IDatabase,
+    public database: Db,
     public options?: Record<string, unknown>,
   ) { }
 
@@ -42,7 +42,7 @@ export class TestService implements ITestService {
     const responseCreateRole = await roleFactory.create();
 
     // create user
-    const userFactory = new UserFactory(this.database);
+    const userFactory = new UserFactory(this.database, this.options);
     userFactory.state({
       role_id: responseCreateRole.inserted_id,
     });

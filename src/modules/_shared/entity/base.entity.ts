@@ -1,7 +1,11 @@
-import { trimAllString } from '../utils/trim-all-string';
+import { removeNull, trimStrings } from '../utils/data-normalization.utils';
 
 export abstract class BaseEntity<T> {
   protected normalize(input: T): T {
-    return trimAllString(input);
+    return trimStrings(input);
+  }
+
+  protected removeNull(input: T): T {
+    return removeNull(input);
   }
 }

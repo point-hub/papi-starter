@@ -1,99 +1,102 @@
-import type { IDatabase, IPipeline } from '@point-hub/papi';
+import { type IPipeline, MongoQueryBuilder } from '@point-hub/papi';
+import { type Db, type FindOneOptions, ObjectId } from 'mongodb';
 
-import type { IAuthUser } from '@/modules/master/users/interface';
+import type { IUserReference } from '@/modules/users/entities/entity';
 
-import { collectionName } from '../entity';
+import { AUDIT_LOGS_MODULE } from '../constants';
+import type { IAuditLog } from '../entities/entity';
 
+/**
+ * Repository contract for retrieving a single record.
+ */
 export interface IRetrieveRepository {
+  /**
+   * Retrieves a record by its ID.
+   *
+   * @param _id - Activity log ID.
+   * @returns The record if found, otherwise null.
+   */
   handle(_id: string): Promise<IRetrieveOutput | null>
 }
 
-export interface IRetrieveOutput {
-  _id?: string
-  operation_id?: string
-  entity_type?: string
-  entity_id?: string
-  entity_ref?: string
-  actor_type?: string
-  actor_id?: string
-  actor_name?: string
-  actor: IAuthUser
-  action?: string
-  module?: string
-  system_reason?: string
-  user_reason?: string
-  changes?: {
-    summary?: {
-      fields?: string[]
-      count?: number
-    }
-    snapshot?: {
-      before?: object
-      after?: object
-    }
-  }
-  metadata?: {
-    ip?: string
-    device?: {
-      type?: string
-      model?: string
-      vendor?: string
-    }
-    browser?: {
-      type?: string
-      name?: string
-      version?: string
-    }
-    os?: {
-      name?: string
-      version?: string
-    }
-  }
-  created_at: Date
-
+/**
+ * Represents the formatted output of a retrieved record.
+ */
+export type IRetrieveOutput = IAuditLog & {
+  actor: IUserReference
 }
 
+/**
+ * Repository for retrieving a single record.
+ *
+ * Uses MongoDB aggregation to retrieve the record,
+ * join the associated user information, and format the output.
+ */
 export class RetrieveRepository implements IRetrieveRepository {
+  /**
+   * Creates a retrieve repository instance.
+   *
+   * @param database - MongoDB database instance.
+   * @param options - Default MongoDB aggregation options.
+   */
   constructor(
-    public database: IDatabase,
-    public options?: Record<string, unknown>,
+    public database: Db,
+    public options?: FindOneOptions,
   ) { }
 
+  /**
+   * Retrieves a record by its ID.
+   *
+   * Applies filtering, actor lookup, and output projection stages.
+   *
+   * @param _id - Activity log ID.
+   * @returns The record if found, otherwise null.
+   */
   async handle(_id: string): Promise<IRetrieveOutput | null> {
-    const pipeline: IPipeline[] = [];
+    const pipeline: IPipeline[] = [
+      ...this.pipeFilter(_id),
+      ...this.pipeJoinActorId(),
+      ...this.pipeProject(),
+    ];
 
-    pipeline.push(...this.pipeFilter(_id));
-    pipeline.push(...this.pipeJoinActorId());
-    pipeline.push(...this.pipeProject());
+    const response = await this.database
+      .collection(AUDIT_LOGS_MODULE.COLLECTION)
+      .aggregate<IRetrieveOutput>(pipeline, {
+        ...this.options,
+      })
+      .toArray();
 
-    const response = await this.database.collection(collectionName).aggregate<IRetrieveOutput>(pipeline, {}, this.options);
-    if (!response || response.data.length === 0) {
+    if (response.length === 0) {
       return null;
     }
 
-    return {
-      _id: response.data[0]._id,
-      operation_id: response.data[0].operation_id,
-      entity_type: response.data[0].entity_type,
-      entity_id: response.data[0].entity_id,
-      entity_ref: response.data[0].entity_ref,
-      actor_type: response.data[0].actor_type,
-      actor_id: response.data[0].actor_id,
-      actor_name: response.data[0].actor_name,
-      actor: response.data[0].actor,
-      action: response.data[0].action,
-      system_reason: response.data[0].system_reason,
-      user_reason: response.data[0].user_reason,
-      changes: response.data[0].changes,
-      metadata: response.data[0].metadata,
-      created_at: response.data[0].created_at,
-    };
+    return MongoQueryBuilder.fromObjectIds(response[0], AUDIT_LOGS_MODULE.OBJECT_ID_FIELDS);
   }
 
-  private pipeFilter(_id: string): IPipeline[] {
-    return [{ $match: { _id } }];
+  /**
+   * Creates a pipeline stage to filter an record by its ID.
+   *
+   * Converts string IDs into ObjectId instances before matching.
+   *
+   * @param _id - Activity log ID.
+   * @returns Aggregation pipeline stages for filtering.
+   */
+  private pipeFilter(_id: string | ObjectId): IPipeline[] {
+    return [{
+      $match: {
+        _id: new ObjectId(_id),
+      },
+    }];
   }
 
+  /**
+   * Creates pipeline stages to retrieve the associated actor.
+   *
+   * Joins the users collection when the actor type is "user".
+   * Preserves the record when no matching user is found.
+   *
+   * @returns Aggregation pipeline stages for joining actor information.
+   */
   private pipeJoinActorId(): IPipeline[] {
     return [
       {
@@ -135,6 +138,14 @@ export class RetrieveRepository implements IRetrieveRepository {
     ];
   }
 
+  /**
+   * Creates a pipeline stage to format the record output.
+   *
+   * Selects the required record fields and structures
+   * the associated actor information.
+   *
+   * @returns Aggregation pipeline stages for projecting the output.
+   */
   private pipeProject(): IPipeline[] {
     return [
       {

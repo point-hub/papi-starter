@@ -1,14 +1,23 @@
 import { isValidDate } from '@point-hub/express-utils';
-import { DatabaseTestUtil } from '@point-hub/papi';
 import { beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import type { Express } from 'express';
 import request from 'supertest';
 
 import { createApp } from '@/app';
+import { ERROR_MESSAGES } from '@/modules/_shared/constants/error.constants';
 import { type IAuthUserWithTokenResponse, TestService } from '@/modules/_shared/services/test.service';
+import { logger } from '@/modules/_shared/utils/logger.utils';
+import { mongoTestService } from '@/test/setup';
 
+import { EXAMPLES_MODULE } from '../constants';
+import type { IExample } from '../entities/entity';
 import ExampleFactory from '../factory';
-import type { IExample } from '../interface';
+
+const log = logger.withContext({
+  module: 'examples',
+  feature: 'RetrieveMany',
+  layer: 'Test',
+});
 
 describe('retrieve all examples', async () => {
   let app: Express;
@@ -16,22 +25,31 @@ describe('retrieve all examples', async () => {
   let unauthorizedUser: IAuthUserWithTokenResponse;
 
   beforeAll(async () => {
-    app = await createApp({ dbConnection: DatabaseTestUtil.dbConnection });
+    app = await createApp({
+      mongoClient: mongoTestService.client,
+      database: mongoTestService.database,
+    });
   });
 
   beforeEach(async () => {
-    await DatabaseTestUtil.reset();
+    await mongoTestService.reset();
+    const testService = new TestService(mongoTestService.database);
+    await testService.seedCounters();
 
-    const testService = new TestService(DatabaseTestUtil.dbConnection);
-    authorizedUser = await testService.createAuthUserAndGetAccessToken({
-      permissions: ['examples:read'],
-    });
-    unauthorizedUser = await testService.createAuthUserAndGetAccessToken({
-      permissions: [],
-    });
+    try {
+      authorizedUser = await testService.createAuthUserAndGetAccessToken({
+        permissions: ['examples:read'],
+      });
+
+      unauthorizedUser = await testService.createAuthUserAndGetAccessToken({
+        permissions: [],
+      });
+    } catch (error) {
+      log.error('Failed to create user.', { data: error });
+    }
   });
 
-  it('E.1. fails when the user is not authenticated', async () => {
+  it('F.1. fails when the user is not authenticated', async () => {
     const response = await request(app)
       .get('/v1/master/examples')
       .set('Authorization', 'Bearer');
@@ -41,10 +59,10 @@ describe('retrieve all examples', async () => {
 
     // expect response json
     expect(response.body.code).toStrictEqual(401);
-    expect(response.body.message).toStrictEqual('Authentication credentials is invalid.');
+    expect(response.body.message).toStrictEqual(ERROR_MESSAGES.UNAUTHENTICATED);
   });
 
-  it('E.2. fails when the user is not authorized', async () => {
+  it('F.2. fails when the user is not authorized', async () => {
     const response = await request(app)
       .get('/v1/master/examples')
       .set('Authorization', `Bearer ${unauthorizedUser.accessToken}`);
@@ -54,14 +72,18 @@ describe('retrieve all examples', async () => {
 
     // expect response json
     expect(response.body.code).toStrictEqual(403);
-    expect(response.body.message).toStrictEqual('You do not have permission to perform this action.');
+    expect(response.body.message).toStrictEqual(ERROR_MESSAGES.FORBIDDEN);
   });
 
   it('S.1. succeeds', async () => {
-    const exampleFactory = new ExampleFactory(DatabaseTestUtil.dbConnection);
+    const exampleFactory = new ExampleFactory(mongoTestService.database);
     await exampleFactory.createMany(3);
 
-    const examples = await DatabaseTestUtil.retrieveMany<IExample>('examples');
+    const examples = await mongoTestService.service
+      .retrievePaginated<IExample>(EXAMPLES_MODULE.COLLECTION,
+        [],
+        { objectIdFields: EXAMPLES_MODULE.OBJECT_ID_FIELDS },
+      );
 
     const response = await request(app)
       .get('/v1/master/examples')
@@ -85,7 +107,7 @@ describe('retrieve all examples', async () => {
   });
 
   it('S.2. succeeds in sorting data in ascending order', async () => {
-    const exampleFactory = new ExampleFactory(DatabaseTestUtil.dbConnection);
+    const exampleFactory = new ExampleFactory(mongoTestService.database);
     const data = [
       { name: 'John Doe' },
       { name: 'Charles' },
@@ -117,7 +139,7 @@ describe('retrieve all examples', async () => {
   });
 
   it('S.3. succeeds in sorting data in descending order', async () => {
-    const exampleFactory = new ExampleFactory(DatabaseTestUtil.dbConnection);
+    const exampleFactory = new ExampleFactory(mongoTestService.database);
     const data = [
       { name: 'John Doe' },
       { name: 'Charles' },
@@ -149,10 +171,14 @@ describe('retrieve all examples', async () => {
   });
 
   it('S.4. succeeds in navigating pagination', async () => {
-    const exampleFactory = new ExampleFactory(DatabaseTestUtil.dbConnection);
+    const exampleFactory = new ExampleFactory(mongoTestService.database);
     await exampleFactory.createMany(3);
 
-    const examples = await DatabaseTestUtil.retrieveMany<IExample>('examples');
+    const examples = await mongoTestService.service
+      .retrievePaginated<IExample>(EXAMPLES_MODULE.COLLECTION,
+        [],
+        { objectIdFields: EXAMPLES_MODULE.OBJECT_ID_FIELDS },
+      );
 
     const response = await request(app)
       .get('/v1/master/examples')
@@ -176,10 +202,14 @@ describe('retrieve all examples', async () => {
   });
 
   it('S.5. succeeds in choosing fields', async () => {
-    const exampleFactory = new ExampleFactory(DatabaseTestUtil.dbConnection);
+    const exampleFactory = new ExampleFactory(mongoTestService.database);
     await exampleFactory.createMany(3);
 
-    const examples = await DatabaseTestUtil.retrieveMany<IExample>('examples');
+    const examples = await mongoTestService.service
+      .retrievePaginated<IExample>(EXAMPLES_MODULE.COLLECTION,
+        [],
+        { objectIdFields: EXAMPLES_MODULE.OBJECT_ID_FIELDS },
+      );
 
     const response = await request(app)
       .get('/v1/master/examples')

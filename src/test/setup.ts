@@ -1,20 +1,43 @@
-import { DatabaseTestUtil } from '@point-hub/papi';
+import { MongoTestService } from '@point-hub/papi';
 import { afterAll, beforeAll } from 'bun:test';
 
-import mongoDBConfig from '@/config/mongodb';
+import mongoConfig from '@/config/mongodb';
 
-import { TestUtil } from './utils';
+import { TestUtils } from './utils';
 
+/**
+ * MongoDB test service instance used to manage the integration test database.
+ */
+export const mongoTestService = new MongoTestService(
+  mongoConfig.uri,
+  mongoConfig.name,
+);
+
+/**
+ * Initializes the MongoDB test database before running the test suite.
+ *
+ * Performs the following operations:
+ * 1. Opens the database connection.
+ * 2. Drops the existing test database.
+ * 3. Creates collections using the schemas provided by TestUtils.
+ *
+ * The setup hook has a timeout of 10 seconds.
+ */
 beforeAll(async () => {
-  console.info(`initiate database connection ${mongoDBConfig.name}`);
-  await DatabaseTestUtil.open(mongoDBConfig.url, mongoDBConfig.name);
-  console.info(`drop database ${mongoDBConfig.name}`);
-  await DatabaseTestUtil.dbConnection.dropDatabase();
+  console.info(`initiate database connection ${mongoConfig.name}`);
+  await mongoTestService.open();
+
+  console.info(`drop database ${mongoConfig.name}`);
+  await mongoTestService.dropDatabase();
+
   console.info('generate database collection schema');
-  await DatabaseTestUtil.createCollections(await TestUtil.getSchema());
+  await mongoTestService.createCollections(await TestUtils.getSchema());
 }, 10_000);
 
+/**
+ * Closes the MongoDB connection after the test suite finishes.
+ */
 afterAll(async () => {
   console.info('close database connection');
-  await DatabaseTestUtil.close();
+  await mongoTestService.close();
 });

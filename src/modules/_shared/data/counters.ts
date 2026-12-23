@@ -1,4 +1,4 @@
-import type { ICounter } from '@/modules/counters/interface';
+import type { ICounter } from '@/modules/counters/entities/entity';
 
 export const getCounters = (): ICounter[] => {
   return [

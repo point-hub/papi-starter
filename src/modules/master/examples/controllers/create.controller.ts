@@ -1,70 +1,123 @@
-import type { IController, IControllerInput } from '@point-hub/papi';
+import { ApiError, type IController, type IControllerInput } from '@point-hub/papi';
 
-import { AuthorizationService } from '@/modules/_shared/services/authorization.service';
-import { SchemaUniqueValidationService } from '@/modules/_shared/services/schema-validation.service';
+import { runInTransaction, UseCaseFailed } from '@/database/transaction';
+import { SchemaValidationService } from '@/modules/_shared/services/schema-validation.service';
 import { UniqueValidationService } from '@/modules/_shared/services/unique-validation.service';
 import { AblyService } from '@/modules/ably/services/ably.service';
 import { AuditLogService } from '@/modules/audit-logs/services/audit-log.service';
 import { CodeGeneratorService } from '@/modules/counters/services/code-generator.service';
+import { DuplicateRequestError } from '@/modules/idempotency/errors';
+import { handleDuplicateRequest } from '@/modules/idempotency/helpers/handle-duplicate-request.helper';
+import { buildIdempotencyService } from '@/modules/idempotency/services/idempotency.service';
 
 import { CreateRepository } from '../repositories/create.repository';
-import { createRules } from '../rules/create.rules';
 import { CreateUseCase } from '../use-cases/create.use-case';
 
+/**
+ * Creates a resource with transactional and idempotent request handling.
+ *
+ * The idempotency record is completed in the same transaction as the create
+ * operation to prevent duplicate resources when a request is retried.
+ */
 export const createController: IController = async (controllerInput: IControllerInput) => {
-  let session;
+  const idempotencyContext = controllerInput.req.idempotency;
+
+  if (!idempotencyContext) {
+    throw new ApiError(400);
+  }
+
+  const idempotencyService = buildIdempotencyService(controllerInput.database);
+
+  // Claim the idempotency key before executing the create operation.
   try {
-    // Start database session for transaction
-    session = controllerInput.dbConnection.startSession();
-    session.startTransaction();
-
-    // Validate request body against schema
-    SchemaUniqueValidationService.validate(controllerInput.req['body'], createRules);
-
-    // Initialize repositories and utilities
-    const createRepository = new CreateRepository(controllerInput.dbConnection, { session });
-    const auditLogService = new AuditLogService(controllerInput.dbConnection, { session });
-    const codeGeneratorService = new CodeGeneratorService(controllerInput.dbConnection, { session });
-    const uniqueValidationService = new UniqueValidationService(controllerInput.dbConnection, { session });
-
-    // Initialize use case with dependencies
-    const createUseCase = new CreateUseCase({
-      createRepository,
-      ablyService: AblyService,
-      auditLogService,
-      authorizationService: AuthorizationService,
-      codeGeneratorService,
-      uniqueValidationService,
-    });
-
-    // Execute business logic
-    const response = await createUseCase.handle({
-      authUser: controllerInput.req['authUser'],
-      userAgent: JSON.parse(
-        Array.isArray(controllerInput.req.headers['client-user-agent'])
-          ? controllerInput.req.headers['client-user-agent'][0]
-          : controllerInput.req.headers['client-user-agent'] ?? '{}',
-      ),
-      ip: controllerInput.req.ip ?? '',
-      data: controllerInput.req['body'],
-    });
-
-    // Handle failed response
-    if (response.status === 'failed') {
-      controllerInput.res.status(response.error.code);
-      controllerInput.res.statusMessage = response.error.message;
-      controllerInput.res.json(response.error);
-      return;
+    await idempotencyService.claim(idempotencyContext.ref, idempotencyContext.requestHash);
+  } catch (error) {
+    if (error instanceof DuplicateRequestError) {
+      return await handleDuplicateRequest(
+        idempotencyService,
+        idempotencyContext.ref,
+        idempotencyContext.requestHash,
+        controllerInput,
+      );
     }
 
-    // Commit transaction and send response
-    await session.commitTransaction();
+    throw error;
+  }
+
+  try {
+    // Execute the create operation and complete the idempotency record atomically.
+    const response = await runInTransaction(controllerInput.mongoClient, async ({ session, afterCommit }) => {
+      const txIdempotencyService = buildIdempotencyService(controllerInput.database, { session });
+
+      const createUseCase = new CreateUseCase({
+        ablyService: AblyService,
+        auditLogService: new AuditLogService(controllerInput.database, { session }),
+        createRepository: new CreateRepository(controllerInput.database, { session }),
+        codeGeneratorService: new CodeGeneratorService(controllerInput.database, { session }),
+        uniqueValidationService: new UniqueValidationService(controllerInput.database, { session }),
+        schemaValidationService: SchemaValidationService,
+        afterCommit,
+      });
+
+      const result = await createUseCase.handle({
+        authUser: controllerInput.req['authUser'],
+        requestId: controllerInput.req['requestId'],
+        userAgent: JSON.parse(
+          Array.isArray(controllerInput.req.headers['client-user-agent'])
+            ? controllerInput.req.headers['client-user-agent'][0]
+            : controllerInput.req.headers['client-user-agent'] ?? '{}',
+        ),
+        ip: controllerInput.req.ip ?? '',
+        data: controllerInput.req['body'],
+      });
+
+      // Throwing forces the transaction to roll back when the use case fails.
+      if (result.status === 'failed') {
+        throw new UseCaseFailed(result);
+      }
+
+      // Store the response in the same transaction as the create operation.
+      await txIdempotencyService.complete(idempotencyContext.ref, {
+        status: 201,
+        body: result.data,
+      });
+
+      return result;
+    });
+
     controllerInput.res.status(201);
     controllerInput.res.json(response.data);
   } catch (error) {
-    await session?.abortTransaction();
+    // Free the claim so the client can retry with the same key.
+    await idempotencyService
+      .release(idempotencyContext.ref, idempotencyContext.requestHash)
+      // Never let cleanup mask the real error.
+      .catch(() => { });
+
+    // Return the stored response when a concurrent request already completed.
+    if (error instanceof DuplicateRequestError) {
+      const storedResponse = await idempotencyService.lookup(idempotencyContext.ref, idempotencyContext.requestHash);
+
+      if (!storedResponse) {
+        throw error;
+      }
+
+      controllerInput.res.setHeader('Idempotent-Replayed', 'true');
+      controllerInput.res.status(storedResponse.status);
+      controllerInput.res.json(storedResponse.body);
+      return;
+    }
+
+    // Convert use-case failures into HTTP responses after the transaction rolls back.
+    if (error instanceof UseCaseFailed) {
+      const { error: failure } = error.response;
+
+      controllerInput.res.status(failure.code);
+      controllerInput.res.statusMessage = failure.message;
+      controllerInput.res.json(failure);
+      return;
+    }
+
     throw error;
-  } finally {
-    await session?.endSession();
   }
 };

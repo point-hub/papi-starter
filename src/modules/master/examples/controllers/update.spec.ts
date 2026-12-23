@@ -1,14 +1,23 @@
 import { faker } from '@faker-js/faker';
-import { DatabaseTestUtil } from '@point-hub/papi';
 import { beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import type { Express } from 'express';
 import request from 'supertest';
 
 import { createApp } from '@/app';
+import { ERROR_MESSAGES } from '@/modules/_shared/constants/error.constants';
 import { type IAuthUserWithTokenResponse, TestService } from '@/modules/_shared/services/test.service';
+import { logger } from '@/modules/_shared/utils/logger.utils';
+import { mongoTestService } from '@/test/setup';
 
+import { EXAMPLES_MODULE } from '../constants';
+import type { IExample } from '../entities/entity';
 import ExampleFactory from '../factory';
-import type { IExample } from '../interface';
+
+const log = logger.withContext({
+  module: 'examples',
+  feature: 'Update',
+  layer: 'Test',
+});
 
 describe('update an example', async () => {
   let app: Express;
@@ -16,27 +25,37 @@ describe('update an example', async () => {
   let unauthorizedUser: IAuthUserWithTokenResponse;
 
   beforeAll(async () => {
-    app = await createApp({ dbConnection: DatabaseTestUtil.dbConnection });
+    app = await createApp({
+      mongoClient: mongoTestService.client,
+      database: mongoTestService.database,
+    });
   });
 
   beforeEach(async () => {
-    await DatabaseTestUtil.reset();
+    await mongoTestService.reset();
+    const testService = new TestService(mongoTestService.database);
+    await testService.seedCounters();
 
-    const testService = new TestService(DatabaseTestUtil.dbConnection);
-    authorizedUser = await testService.createAuthUserAndGetAccessToken({
-      permissions: ['examples:update'],
-    });
-    unauthorizedUser = await testService.createAuthUserAndGetAccessToken({
-      permissions: [],
-    });
+    try {
+      authorizedUser = await testService.createAuthUserAndGetAccessToken({
+        permissions: ['examples:update'],
+      });
+
+      unauthorizedUser = await testService.createAuthUserAndGetAccessToken({
+        permissions: [],
+      });
+    } catch (error) {
+      log.error('Failed to create user.', { data: error });
+    }
   });
 
-  it('E.1. fails when the user is not authenticated', async () => {
-    const resultExampleFactory = await new ExampleFactory(DatabaseTestUtil.dbConnection).create();
+  it('F.1. fails when the user is not authenticated', async () => {
+    const responseExampleFactory = await new ExampleFactory(mongoTestService.database).create();
 
     const response = await request(app)
-      .patch(`/v1/master/examples/${resultExampleFactory.inserted_id}`)
+      .patch(`/v1/master/examples/${responseExampleFactory.inserted_id}`)
       .set('Authorization', 'Bearer')
+      .set('Idempotency-Key', faker.string.uuid())
       .send();
 
     // expect http response
@@ -44,11 +63,11 @@ describe('update an example', async () => {
 
     // expect response json
     expect(response.body.code).toStrictEqual(401);
-    expect(response.body.message).toStrictEqual('Authentication credentials is invalid.');
+    expect(response.body.message).toStrictEqual(ERROR_MESSAGES.UNAUTHENTICATED);
   });
 
-  it('E.2. fails when the user is not authorized', async () => {
-    const resultExampleFactory = await new ExampleFactory(DatabaseTestUtil.dbConnection).create();
+  it('F.2. fails when the user is not authorized', async () => {
+    const responseExampleFactory = await new ExampleFactory(mongoTestService.database).create();
 
     const data: IExample = {
       name: faker.person.fullName(),
@@ -58,8 +77,9 @@ describe('update an example', async () => {
     };
 
     const response = await request(app)
-      .patch(`/v1/master/examples/${resultExampleFactory.inserted_id}`)
+      .patch(`/v1/master/examples/${responseExampleFactory.inserted_id}`)
       .set('Authorization', `Bearer ${unauthorizedUser.accessToken}`)
+      .set('Idempotency-Key', faker.string.uuid())
       .send(data);
 
     // expect http response
@@ -67,15 +87,16 @@ describe('update an example', async () => {
 
     // expect response json
     expect(response.body.code).toStrictEqual(403);
-    expect(response.body.message).toStrictEqual('You do not have permission to perform this action.');
+    expect(response.body.message).toStrictEqual(ERROR_MESSAGES.FORBIDDEN);
   });
 
-  it('E.3. fails when required field are missing ', async () => {
-    const resultExampleFactory = await new ExampleFactory(DatabaseTestUtil.dbConnection).create();
+  it('F.3. fails when required field are missing ', async () => {
+    const responseExampleFactory = await new ExampleFactory(mongoTestService.database).create();
 
     const response = await request(app)
-      .patch(`/v1/master/examples/${resultExampleFactory.inserted_id}`)
+      .patch(`/v1/master/examples/${responseExampleFactory.inserted_id}`)
       .set('Authorization', `Bearer ${authorizedUser.accessToken}`)
+      .set('Idempotency-Key', faker.string.uuid())
       .send({
         name: null,
         composite_unique_1: null,
@@ -87,8 +108,7 @@ describe('update an example', async () => {
 
     // expect response json
     expect(response.body.code).toStrictEqual(422);
-    expect(response.body.status).toStrictEqual('Unprocessable Entity');
-    expect(response.body.message).toStrictEqual('Validation failed, Please check the highlighted fields.');
+    expect(response.body.message).toStrictEqual(ERROR_MESSAGES.VALIDATION_FAILED);
     expect(response.body.errors).toStrictEqual({
       name: ['The name field is required.'],
       composite_unique_1: ['The composite_unique_1 field is required.'],
@@ -96,16 +116,16 @@ describe('update an example', async () => {
     });
   });
 
-  it('E.4. fails when a unique database field already exists', async () => {
+  it('F.4. fails when a unique database field already exists', async () => {
     const nameDuplicate = faker.person.fullName();
 
-    const exampleFactory = new ExampleFactory(DatabaseTestUtil.dbConnection);
+    const exampleFactory = new ExampleFactory(mongoTestService.database);
 
     // seed data to compare later
     await exampleFactory.state({ name: nameDuplicate }).create();
 
     // seed data to edit the name to the same name as above
-    const resultExampleFactory = await exampleFactory.state({ name: faker.person.fullName() }).create();
+    const responseExampleFactory = await exampleFactory.state({ name: faker.person.fullName() }).create();
 
     const data: IExample = {
       name: nameDuplicate,
@@ -115,8 +135,9 @@ describe('update an example', async () => {
     };
 
     const response = await request(app)
-      .patch(`/v1/master/examples/${resultExampleFactory.inserted_id}`)
+      .patch(`/v1/master/examples/${responseExampleFactory.inserted_id}`)
       .set('Authorization', `Bearer ${authorizedUser.accessToken}`)
+      .set('Idempotency-Key', faker.string.uuid())
       .send(data);
 
     // expect http response
@@ -124,14 +145,21 @@ describe('update an example', async () => {
 
     // expect response json
     expect(response.body.code).toStrictEqual(422);
-    expect(response.body.message).toStrictEqual('Validation failed due to duplicate values.');
+    expect(response.body.message).toStrictEqual(ERROR_MESSAGES.VALIDATION_FAILED);
     expect(response.body.errors).toStrictEqual({
       'name': ['The name field must be unique.'],
     });
   });
 
   it('S.1. succeeds', async () => {
-    const resultExampleFactory = await new ExampleFactory(DatabaseTestUtil.dbConnection).createMany(2);
+    const responseExampleFactory = await new ExampleFactory(mongoTestService.database).createMany(2);
+    const [targetId, otherId] = responseExampleFactory.inserted_ids;
+
+    // snapshot of the record that must NOT change
+    const otherBefore = await mongoTestService.service.retrieveOne<IExample>(EXAMPLES_MODULE.COLLECTION, otherId, {
+      findOneOptions: {},
+      objectIdFields: EXAMPLES_MODULE.OBJECT_ID_FIELDS,
+    });
 
     const updateData = {
       name: faker.person.fullName(),
@@ -145,11 +173,10 @@ describe('update an example', async () => {
     };
 
     const response = await request(app)
-      .patch(`/v1/master/examples/${resultExampleFactory.inserted_ids[0]}`)
+      .patch(`/v1/master/examples/${targetId}`)
       .set('Authorization', `Bearer ${authorizedUser.accessToken}`)
+      .set('Idempotency-Key', faker.string.uuid())
       .send(updateData);
-
-    const examples = await DatabaseTestUtil.retrieveMany<IExample>('examples');
 
     // expect http response
     expect(response.statusCode).toEqual(200);
@@ -161,7 +188,11 @@ describe('update an example', async () => {
     });
 
     // expect recorded data
-    const exampleRecord = await DatabaseTestUtil.retrieve<IExample>('examples', resultExampleFactory.inserted_ids[0]);
+    const exampleRecord = await mongoTestService.service.retrieveOne<IExample>(EXAMPLES_MODULE.COLLECTION, targetId, {
+      findOneOptions: {},
+      objectIdFields: EXAMPLES_MODULE.OBJECT_ID_FIELDS,
+    });
+
     expect(exampleRecord?.name).toStrictEqual(updateData.name);
     expect(exampleRecord?.composite_unique_1).toStrictEqual(updateData.composite_unique_1);
     expect(exampleRecord?.composite_unique_2).toStrictEqual(updateData.composite_unique_2);
@@ -172,7 +203,10 @@ describe('update an example', async () => {
     expect(exampleRecord?.optional_composite_unique_2).toStrictEqual(updateData.optional_composite_unique_2);
 
     // expect another data unmodified
-    const unmodifiedExampleRecord = await DatabaseTestUtil.retrieve<IExample>('examples', resultExampleFactory.inserted_ids[1]);
-    expect(unmodifiedExampleRecord?.name).toStrictEqual(examples.data[1].name);
+    const otherAfter = await mongoTestService.service.retrieveOne<IExample>(EXAMPLES_MODULE.COLLECTION, otherId, {
+      findOneOptions: {},
+      objectIdFields: EXAMPLES_MODULE.OBJECT_ID_FIELDS,
+    });
+    expect(otherAfter).toStrictEqual(otherBefore);
   });
 });

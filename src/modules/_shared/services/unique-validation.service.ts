@@ -1,4 +1,4 @@
-import type { IDatabase } from '@point-hub/papi';
+import { type Db, ObjectId } from 'mongodb';
 
 /**
  * Error payload format for uniqueness validation.
@@ -35,7 +35,7 @@ export interface IUniqueValidationService {
 
 export class UniqueValidationService implements IUniqueValidationService {
   constructor(
-    public readonly database: IDatabase,
+    public readonly database: Db,
     public readonly options?: unknown,
   ) { }
 
@@ -231,16 +231,16 @@ export class UniqueValidationService implements IUniqueValidationService {
      */
     if (options?.except) {
       filter['$and'] = Object.entries(options.except).map(
-        ([key, value]) => ({ [key]: { $ne: value } }),
+        ([key, value]) => ({ [key]: { $ne: new ObjectId(value) } }),
       );
     }
 
     // DB call to retrieve all data
-    const result = await this.database
+    const response = await this.database
       .collection(collectionName)
-      .retrieveMany({ filter }, this.options);
+      .find(filter, {}).toArray();
 
-    if (result.data.length === 0) return null;
+    if (response.length === 0) return null;
 
     /**
      * Build error paths
@@ -252,8 +252,8 @@ export class UniqueValidationService implements IUniqueValidationService {
     data.forEach((item, index) => {
       const record = item as Record<string, unknown>;
 
-      // Check if this payload row exists in DB result
-      const matched = result.data.some(doc =>
+      // Check if this payload row exists in DB response
+      const matched = response.some(doc =>
         fields.every(field => {
           const payloadValue = record[field];
           const dbValue = (doc as Record<string, unknown>)[field];

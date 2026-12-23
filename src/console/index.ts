@@ -1,12 +1,12 @@
 import { fileSearch } from '@point-hub/express-utils';
-import { BaseConsoleCli } from '@point-hub/papi';
+import { ExpressCli } from '@point-hub/papi';
 import { fileURLToPath, URL } from 'url';
 
 export class ConsoleKernel {
   public path = fileURLToPath(new URL('.', import.meta.url));
-  private command: BaseConsoleCli;
+  private command: ExpressCli;
 
-  constructor(command: BaseConsoleCli) {
+  constructor(command: ExpressCli) {
     this.command = command;
   }
 

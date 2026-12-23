@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 
-import mongodbConfig from './mongodb';
+import mongoConfig from './mongodb';
 
 describe('mongodb config', () => {
   it('host should be typeof string', () => {
-    expect(typeof mongodbConfig.url).toBe('string');
+    expect(typeof mongoConfig.uri).toBe('string');
   });
 
   it('port should be typeof number', () => {
-    expect(typeof mongodbConfig.name).toBe('string');
+    expect(typeof mongoConfig.name).toBe('string');
   });
 });

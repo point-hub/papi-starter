@@ -28,10 +28,11 @@ PAPI-STARTER
 │   │   ├── master
 │   │   │   └── examples
 │   │   │       ├── controllers
+│   │   │       ├── entities
 │   │   │       ├── repositories
 │   │   │       ├── rules
 │   │   │       ├── use-cases
-│   │   │       ├── entity.ts
+│   │   │       ├── contants.ts
 │   │   │       ├── factory.ts
 │   │   │       ├── interface.ts
 │   │   │       ├── router.ts

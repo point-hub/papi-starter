@@ -1,11 +1,12 @@
-import { DatabaseTestUtil } from '@point-hub/papi';
 import { beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import type { Express } from 'express';
 import request from 'supertest';
 
 import { createApp } from '@/app';
+import { ERROR_MESSAGES } from '@/modules/_shared/constants/error.constants';
 import { type IAuthUserWithTokenResponse, TestService } from '@/modules/_shared/services/test.service';
-import UserFactory from '@/modules/master/users/factory';
+import UserFactory from '@/modules/users/factory';
+import { mongoTestService } from '@/test/setup';
 
 import CounterFactory from '../factory';
 
@@ -14,13 +15,16 @@ describe('retrieve an counter', async () => {
   let authorizedUser: IAuthUserWithTokenResponse;
 
   beforeAll(async () => {
-    app = await createApp({ dbConnection: DatabaseTestUtil.dbConnection });
+    app = await createApp({
+      mongoClient: mongoTestService.client,
+      database: mongoTestService.database,
+    });
   });
 
   beforeEach(async () => {
-    await DatabaseTestUtil.reset();
+    await mongoTestService.reset();
 
-    const testService = new TestService(DatabaseTestUtil.dbConnection);
+    const testService = new TestService(mongoTestService.database);
     authorizedUser = await testService.createAuthUserAndGetAccessToken({
       permissions: [],
     });
@@ -36,14 +40,14 @@ describe('retrieve an counter', async () => {
 
     // expect response json
     expect(response.body.code).toStrictEqual(401);
-    expect(response.body.message).toStrictEqual('Authentication credentials is invalid.');
+    expect(response.body.message).toStrictEqual(ERROR_MESSAGES.UNAUTHENTICATED);
   });
 
   it('S.1. succeeds', async () => {
-    const userFactory = new UserFactory(DatabaseTestUtil.dbConnection);
+    const userFactory = new UserFactory(mongoTestService.database);
     await userFactory.create();
 
-    const counterFactory = new CounterFactory(DatabaseTestUtil.dbConnection);
+    const counterFactory = new CounterFactory(mongoTestService.database);
     await counterFactory.state({
       name: 'sales',
       template: 'INVOICE/<seq>/<yyyy><mm>',

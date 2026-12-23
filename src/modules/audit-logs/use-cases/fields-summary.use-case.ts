@@ -1,81 +1,52 @@
-import { BaseUseCase, type IQuery, type IUseCaseOutputFailed, type IUseCaseOutputSuccess } from '@point-hub/papi';
+import { BaseUseCase, type IPagination, type IQuery, type IUseCaseOutputFailed, type IUseCaseOutputSuccess } from '@point-hub/papi';
 
-import type { IAuthorizationService } from '@/modules/_shared/services/authorization.service';
-import type { IAuthUser } from '@/modules/master/users/interface';
+import { ERROR_MESSAGES } from '@/modules/_shared/constants/error.constants';
+import { hasAccess } from '@/modules/_shared/utils/authorization.utils';
+import { logger } from '@/modules/_shared/utils/logger.utils';
+import type { IAuthUser } from '@/modules/users/entities/entity';
 
-import type { IFieldsSummaryRepository } from '../repositories/fields-summary.repository';
+import type { IFieldsSummaryRepository, IFieldSummaryOutput } from '../repositories/fields-summary.repository';
 
 export interface IInput {
-  authUser: IAuthUser
-  query: IQuery
+  authUser: IAuthUser | null
+  requestId: string
+  query?: IQuery
 }
 
 export interface IDeps {
   fieldsSummaryRepository: IFieldsSummaryRepository
-  authorizationService: IAuthorizationService
 }
 
 export interface ISuccessData {
-  data: {
-    field?: string
-    actor_type?: string
-    actor_id?: string
-    actor_name?: string
-    newest_created_at?: Date
-  }[]
-  pagination: {
-    page: number
-    page_count: number
-    page_size: number
-    total_document: number
-  }
+  data: Partial<IFieldSummaryOutput>[]
+  pagination: IPagination
 }
 
-/**
- * Use case: Fields summary.
- *
- * Responsibilities:
- * - Check whether the user is authorized to perform this action
- * - Retrieve all data from the database.
- * - Optionally filter response fields using `query.fields`.
- * - Return a success response.
- */
 export class FieldsSummaryUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
   async handle(input: IInput): Promise<IUseCaseOutputSuccess<ISuccessData> | IUseCaseOutputFailed> {
-    // Check whether the user is authorized to perform this action
-    const isAuthorized = this.deps.authorizationService.hasAccess(input.authUser.role?.permissions, 'audit-logs:read');
-    if (!isAuthorized) {
-      return this.fail({ code: 403, message: 'You do not have permission to perform this action.' });
+    const log = logger.withContext({
+      request_id: input.requestId,
+      module: 'Audit Logs',
+      feature: 'FieldSummary',
+      layer: 'UseCase',
+    });
+
+    log.debug('Verify that the user is logged in.');
+    if (!input.authUser) {
+      log.error('Unauthenticated request. User is not logged in.');
+      return this.fail({ code: 401, message: ERROR_MESSAGES.UNAUTHENTICATED });
     }
 
-    // Retrieve all data from the database.
+    log.debug('Verify that the user has permission to perform this action.');
+    if (!hasAccess(input.authUser.role?.permissions, 'audit-logs:read')) {
+      log.error('Forbidden request. User does not have permission "audit-logs:read".');
+      return this.fail({ code: 403, message: ERROR_MESSAGES.FORBIDDEN });
+    }
+
+    log.debug('Retrieve audit logs from the repository using the provided query.');
     const response = await this.deps.fieldsSummaryRepository.handle(input.query);
 
-    // Optionally filter response fields using `query.fields`.
-    const fields = typeof input.query.fields === 'string'
-      ? input.query.fields.split(',').map(f => f.trim())
-      : null;
-
-    // Return a success response.
-    return this.success({
-      data: response.data.map(item => {
-        const mapped = {
-          field: item.field,
-          actor_type: item.actor_type,
-          actor_id: item.actor_id,
-          actor_name: item.actor_name,
-          newest_created_at: item.newest_created_at,
-        };
-
-        // If no fields requested → return full object
-        if (!fields) return mapped;
-
-        // Otherwise → return only requested fields
-        return Object.fromEntries(
-          Object.entries(mapped).filter(([key]) => fields.includes(key)),
-        );
-      }),
-      pagination: response.pagination,
-    });
+    log.debug('Return a success response.');
+    return this.success(response);
   }
 }

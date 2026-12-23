@@ -1,91 +1,111 @@
-import type { IDatabase, IPipeline } from '@point-hub/papi';
+import { type IPipeline, MongoQueryBuilder } from '@point-hub/papi';
+import { type Db, type FindOneOptions, ObjectId } from 'mongodb';
 
-import type { IAuthUser } from '@/modules/master/users/interface';
+import type { IUserReference } from '@/modules/users/entities/entity';
 
-import { collectionName } from '../entity';
-import type { IExample } from '../interface';
+import { EXAMPLES_MODULE } from '../constants';
+import type { IExample } from '../entities/entity';
 
+/**
+ * Repository contract for retrieving a single record.
+ */
 export interface IRetrieveRepository {
+  /**
+   * Retrieves a record by its ID.
+   *
+   * @param _id - Activity log ID.
+   * @returns The record if found, otherwise null.
+   */
   handle(_id: string): Promise<IRetrieveOutput | null>
-  raw(_id: string): Promise<IExample | null>
 }
 
-export interface IRetrieveOutput {
-  _id: string
-  code: string
-  name: string
-  age: number
-  gender: string
-  notes: string
-  composite_unique_1: string
-  composite_unique_2: string
-  optional_unique: string
-  optional_composite_unique_1: string
-  optional_composite_unique_2: string
-  xxx_composite_unique_1: string
-  xxx_composite_unique_2: string
-  is_archived: boolean
-  created_at: Date
-  created_by: IAuthUser
-}
+/**
+ * Represents the output of a retrieved record.
+ */
+export type IRetrieveOutput = Omit<IExample, 'created_by_id' | 'updated_by_id'> & {
+  created_by: IUserReference
+  updated_by: IUserReference
+} & Required<Pick<IExample, 'code' | 'name' | 'gender' | 'composite_unique_1' | 'composite_unique_2'>>
 
+/**
+ * Repository for retrieving a single record.
+ *
+ * Uses MongoDB aggregation to retrieve the record,
+ * join the associated user information, and format the output.
+ */
 export class RetrieveRepository implements IRetrieveRepository {
+  /**
+   * Creates a retrieve repository instance.
+   *
+   * @param database - MongoDB database instance.
+   * @param options - Default MongoDB aggregation options.
+   */
   constructor(
-    public database: IDatabase,
-    public options?: Record<string, unknown>,
+    public database: Db,
+    public options?: FindOneOptions,
   ) { }
 
+  /**
+   * Retrieves a record by its ID.
+   *
+   * Applies filtering, actor lookup, and output projection stages.
+   *
+   * @param _id - Activity log ID.
+   * @returns The record if found, otherwise null.
+   */
   async handle(_id: string): Promise<IRetrieveOutput | null> {
-    const pipeline: IPipeline[] = [];
+    const pipeline: IPipeline[] = [
+      ...this.pipeFilter(_id),
+      ...this.pipeJoinUser('created_by'),
+      ...this.pipeJoinUser('updated_by'),
+      ...this.pipeProject(),
+    ];
 
-    pipeline.push(...this.pipeFilter(_id));
-    pipeline.push(...this.pipeJoinCreatedById());
-    pipeline.push(...this.pipeProject());
+    const response = await this.database
+      .collection(EXAMPLES_MODULE.COLLECTION)
+      .aggregate<IRetrieveOutput>(pipeline, this.options)
+      .toArray();
 
-    const response = await this.database.collection(collectionName).aggregate<IRetrieveOutput>(pipeline, {}, this.options);
-    if (!response || response.data.length === 0) {
+    if (response.length === 0) {
       return null;
     }
 
-    return {
-      _id: response.data[0]._id,
-      code: response.data[0].code,
-      name: response.data[0].name,
-      age: response.data[0].age,
-      gender: response.data[0].gender,
-      notes: response.data[0].notes,
-      composite_unique_1: response.data[0].composite_unique_1,
-      composite_unique_2: response.data[0].composite_unique_2,
-      optional_unique: response.data[0].optional_unique,
-      optional_composite_unique_1: response.data[0].optional_composite_unique_1,
-      optional_composite_unique_2: response.data[0].optional_composite_unique_2,
-      xxx_composite_unique_1: response.data[0].xxx_composite_unique_1,
-      xxx_composite_unique_2: response.data[0].xxx_composite_unique_2,
-      is_archived: response.data[0].is_archived,
-      created_at: response.data[0].created_at,
-      created_by: response.data[0].created_by,
-    };
+    return MongoQueryBuilder.fromObjectIds(response[0], EXAMPLES_MODULE.OBJECT_ID_FIELDS);
   }
 
-  async raw(_id: string): Promise<IExample | null> {
-    const response = await this.database.collection(collectionName).retrieve<IExample>(_id, this.options);
-    if (!response) {
-      return null;
-    }
-
-    return response;
+  /**
+   * Creates a pipeline stage to filter an record by its ID.
+   *
+   * Converts string IDs into ObjectId instances before matching.
+   *
+   * @param _id - Activity log ID.
+   * @returns Aggregation pipeline stages for filtering.
+   */
+  private pipeFilter(_id: string | ObjectId): IPipeline[] {
+    return [{
+      $match: {
+        _id: new ObjectId(_id),
+      },
+    }];
   }
 
-  private pipeFilter(_id: string): IPipeline[] {
-    return [{ $match: { _id } }];
-  }
-
-  private pipeJoinCreatedById(): IPipeline[] {
+  /**
+   * Builds aggregation stages to join user information from the users collection.
+   *
+   * Uses the specified field to find the corresponding user and includes their
+   * ID, name, username, and email in the response field.
+   *
+   * Preserves the document when no matching user is found.
+   *
+   * @param field - User reference field name (e.g. `created_by`, `updated_by`).
+   * @returns MongoDB lookup and unwind stages.
+   */
+  private pipeJoinUser(field: 'created_by' | 'updated_by'): IPipeline[] {
     return [
       {
         $lookup: {
           from: 'users',
-          let: { userId: '$created_by_id' },
+          let: { userId: `$${field}_id` },
           pipeline: [
             { $match: { $expr: { $eq: ['$_id', '$$userId'] } } },
             {
@@ -97,18 +117,26 @@ export class RetrieveRepository implements IRetrieveRepository {
               },
             },
           ],
-          as: 'created_by',
+          as: field,
         },
       },
       {
         $unwind: {
-          path: '$created_by',
+          path: `$${field}`,
           preserveNullAndEmptyArrays: true,
         },
       },
     ];
   }
 
+  /**
+   * Creates a pipeline stage to format the record output.
+   *
+   * Selects the required record fields and structures
+   * the associated actor information.
+   *
+   * @returns Aggregation pipeline stages for projecting the output.
+   */
   private pipeProject(): IPipeline[] {
     return [
       {
@@ -129,6 +157,8 @@ export class RetrieveRepository implements IRetrieveRepository {
           is_archived: 1,
           created_at: 1,
           created_by: 1,
+          updated_at: 1,
+          updated_by: 1,
         },
       },
     ];

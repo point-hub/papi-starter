@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 
-import { BaseConsoleCli, BaseConsoleKernel } from '@point-hub/papi';
+import { ConsoleKernel, ExpressCli } from '@point-hub/papi';
 
 import { version } from './package.json';
 import { ConsoleKernel as AppKernel } from './src/console';
 
 // Initiate CLI
-const cli = new BaseConsoleCli('bun cli.ts', version);
+const cli = new ExpressCli('bun cli.ts', version);
 // Register Papi Commands
-await new BaseConsoleKernel(cli).register();
+await new ConsoleKernel(cli).register();
 // Register Application Commands
 await new AppKernel(cli).register();
 // Build CLI

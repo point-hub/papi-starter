@@ -1,22 +1,30 @@
-import { type IDatabase } from '@point-hub/papi';
+
+import type { Db } from 'mongodb';
 
 import ExampleFactory from '@/modules/master/examples/factory';
-import UserFactory from '@/modules/master/users/factory';
+import UserFactory from '@/modules/users/factory';
 
-export const seed = async (dbConnection: IDatabase, options: Record<string, unknown>) => {
+export const seed = async (database: Db, options: Record<string, unknown>) => {
   console.info('[seed:demo]');
 
-  const userFactory = new UserFactory(dbConnection, options);
-  const user1 = await userFactory.create();
-  const user2 = await userFactory.create();
-  const user3 = await userFactory.create();
+  const userFactory = new UserFactory(database, options);
 
-  const exampleFactory = new ExampleFactory(dbConnection, options);
-  exampleFactory.state({ created_by_id: user1.inserted_id });
-  exampleFactory.sequence([
-    { created_by_id: user1.inserted_id },
-    { created_by_id: user2.inserted_id },
-    { created_by_id: user3.inserted_id },
-  ]);
-  await exampleFactory.createMany(100);
+  const users = [
+    await userFactory.create(),
+    await userFactory.create(),
+    await userFactory.create(),
+  ];
+
+  const count = 100;
+
+  const exampleFactory = new ExampleFactory(database, options);
+
+  exampleFactory.sequence(
+    Array.from({ length: count }, (_, index) => ({
+      code: `EXAMPLE/${String(index + 1).padStart(4, '0')}`,
+      created_by_id: users[index % users.length]!.inserted_id,
+    })),
+  );
+
+  await exampleFactory.createMany(count);
 };

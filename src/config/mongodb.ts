@@ -1,11 +1,24 @@
-import { type IMongoDBConfig } from '@point-hub/papi';
+/**
+ * Configuration options for MongoDB.
+ */
+export interface IMongoConfig {
+  /** MongoDB connection URI. */
+  uri: string;
 
-export const url = `${process.env['DATABASE_URL']}`;
+  /** MongoDB database name. */
+  name: string;
+}
+
+/** MongoDB connection URI loaded from the `DATABASE_URI` environment variable. */
+export const uri = `${process.env['DATABASE_URI']}`;
+
+/** MongoDB database name loaded from the `DATABASE_NAME` environment variable. */
 export const name = `${process.env['DATABASE_NAME']}`;
 
-const mongoDBConfig: IMongoDBConfig = {
-  url,
+/** Default MongoDB configuration. */
+const mongoConfig: IMongoConfig = {
+  uri,
   name,
 };
 
-export default mongoDBConfig;
+export default mongoConfig;

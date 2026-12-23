@@ -10,9 +10,9 @@ describe('bulkUpdatePolicyService.unique', () => {
       notes: 'test',
     };
 
-    const result = bulkUpdatePolicyService.unique(data, ['name']);
+    const response = bulkUpdatePolicyService.unique(data, ['name']);
 
-    expect(result).toBeNull();
+    expect(response).toBeNull();
   });
 
   it('returns error when a unique field is touched', () => {
@@ -20,9 +20,9 @@ describe('bulkUpdatePolicyService.unique', () => {
       name: 'John Doe',
     };
 
-    const result = bulkUpdatePolicyService.unique(data, ['name']);
+    const response = bulkUpdatePolicyService.unique(data, ['name']);
 
-    expect(result).toEqual({
+    expect(response).toEqual({
       name: ['This name field cannot be updated in bulk operations.'],
     });
   });
@@ -34,9 +34,9 @@ describe('bulkUpdatePolicyService.unique', () => {
       username: 'john',
     };
 
-    const result = bulkUpdatePolicyService.unique(data, ['email', 'username']);
+    const response = bulkUpdatePolicyService.unique(data, ['email', 'username']);
 
-    expect(result).toEqual({
+    expect(response).toEqual({
       email: ['This email field cannot be updated in bulk operations.'],
       username: ['This username field cannot be updated in bulk operations.'],
     });
@@ -47,9 +47,9 @@ describe('bulkUpdatePolicyService.unique', () => {
       name: undefined,
     };
 
-    const result = bulkUpdatePolicyService.unique(data, ['name']);
+    const response = bulkUpdatePolicyService.unique(data, ['name']);
 
-    expect(result).toEqual({
+    expect(response).toEqual({
       name: ['This name field cannot be updated in bulk operations.'],
     });
   });
@@ -57,8 +57,8 @@ describe('bulkUpdatePolicyService.unique', () => {
   it('returns null for empty update payload', () => {
     const data = {};
 
-    const result = bulkUpdatePolicyService.unique(data, ['name']);
+    const response = bulkUpdatePolicyService.unique(data, ['name']);
 
-    expect(result).toBeNull();
+    expect(response).toBeNull();
   });
 });

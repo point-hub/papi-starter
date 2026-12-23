@@ -1,8 +1,16 @@
-import { type IDatabase } from '@point-hub/papi';
 import { randomUUIDv7 } from 'bun';
+import type { Db } from 'mongodb';
 
+import { CreateAuditLogEntity } from '../entities/create.entity';
+import { CreateRepository } from '../repositories/create.repository';
+import { CreateManyRepository } from '../repositories/create-many.repository';
+
+
+/**
+ * Input data for creating an audit log entry.
+ */
 export interface IData {
-  activity_log_id?: string
+  _id?: string
   operation_id: string
   entity_type: string
   entity_id: string
@@ -12,7 +20,7 @@ export interface IData {
   actor_name?: string
   action: string
   module: string
-  system_reason: string
+  system_reason?: string
   user_reason?: string
   changes?: {
     summary: {
@@ -42,60 +50,162 @@ export interface IData {
     }
   }
   created_at: Date
-
 }
 
+/**
+ * Response returned after creating a single audit log entry.
+ */
 export interface ICreateResponse {
+  /** ID of the inserted audit log entry. */
   inserted_id: string
 }
 
+/**
+ * Response returned after creating multiple audit log entries.
+ */
 export interface ICreateManyResponse {
+  /** IDs of the inserted audit log entries. */
   inserted_ids: string[]
+
+  /** Number of successfully inserted audit log entries. */
+  inserted_count: number
 }
 
+/**
+ * Result of comparing two object states.
+ *
+ * Contains a summary of changed fields and flattened snapshots
+ * of the before and after states.
+ *
+ * @template T - Object type being compared.
+ */
 export interface IBuildChangesResult<T = Record<string, unknown>> {
   summary: {
+    /** List of changed field paths using dot notation. */
     fields: string[]
+
+    /** Total number of changed fields. */
     count: number
   }
   snapshot: {
+    /** Flattened state before the changes. */
     before: Partial<T>
+
+    /** Flattened state after the changes. */
     after: Partial<T>
   }
 }
 
+/**
+ * Contract for audit log operations.
+ */
 export interface IAuditLogService {
+  /**
+   * Creates a single audit log entry.
+   *
+   * @param data - Audit log data.
+   * @returns The ID of the inserted audit log entry.
+   */
   log(data: IData): Promise<ICreateResponse>
+
+  /**
+   * Creates multiple audit log entries.
+   *
+   * @param data - Array of audit log data.
+   * @returns The inserted IDs and total number of inserted entries.
+   */
   logs(data: IData[]): Promise<ICreateManyResponse>
+
+  /**
+   * Generates a unique operation ID for grouping related audit log entries.
+   *
+   * @returns A UUIDv7 operation ID.
+   */
   generateOperationId(): string
+
+  /**
+   * Compares two object states and builds an audit change summary.
+   *
+   * Nested plain objects are flattened using dot notation.
+   * Changed fields can be excluded from comparison or redacted
+   * in the response snapshots.
+   *
+   * @template T - Object type being compared.
+   * @param before - Object state before the changes.
+   * @param after - Object state after the changes.
+   * @param options - Options for ignoring and redacting fields.
+   * @param options.ignoreFields - Field paths to exclude from comparison.
+   * @param options.redactFields - Field paths to redact in snapshots.
+   * @param options.redactValue - Replacement value for redacted fields.
+   * @returns Change summary and before/after snapshots.
+   */
   buildChanges<T extends object>(
     before: Partial<T>,
     after: Partial<T>,
     options?: {
-      ignoreFields?: string[]
-      redactFields?: string[]
+      ignoreFields?: readonly string[]
+      redactFields?: readonly string[]
       redactValue?: unknown
     },
   ): IBuildChangesResult<T>
-  mergeDefined<T extends object>(
-    base: T,
-    patch: Partial<T>,
-  ): T
+
+  /**
+   * Merges defined properties from a patch into a base object.
+   *
+   * Properties with undefined values are ignored.
+   * Other values, including null, are applied.
+   *
+   * @template T - Object type being merged.
+   * @param base - Original object.
+   * @param patch - Partial object containing updated properties.
+   * @returns A new object containing the merged properties.
+   */
+  mergeDefined<TBase extends object, TPatch extends object>(
+    base: TBase,
+    patch: TPatch,
+  ): TBase
 }
 
+/**
+ * Service for creating and managing audit log entries.
+ *
+ * Provides single and bulk insertion, operation ID generation,
+ * change tracking, and object merging utilities.
+ */
 export class AuditLogService implements IAuditLogService {
-  constructor(
-    public database: IDatabase,
-    public options?: Record<string, unknown>,
-  ) { }
+  private createRepository;
+  private createManyRepository;
 
+  /**
+   * Creates an audit log service instance.
+   *
+   * @param database - MongoDB database instance.
+   * @param options - Default MongoDB insertion options.
+   */
+  constructor(
+    public database: Db,
+    public options?: Record<string, unknown>,
+  ) {
+    this.createRepository = new CreateRepository(this.database, this.options);
+    this.createManyRepository = new CreateManyRepository(this.database, this.options);
+  }
+
+  /**
+   * Checks whether a value is a plain object.
+   *
+   * Excludes null, arrays, and special objects such as Date,
+   * Map, Set, and RegExp.
+   *
+   * @param value - Value to check.
+   * @returns True if the value is a plain object.
+   */
   private isPlainObject(value: unknown): value is Record<string, unknown> {
     if (typeof value !== 'object' || value === null) return false;
 
-    // Exclude arrays
+    // Exclude arrays.
     if (Array.isArray(value)) return false;
 
-    // Exclude special objects (Date, Map, Set, RegExp, etc.)
+    // Exclude special objects (Date, Map, Set, RegExp, etc.).
     if (
       value instanceof Date ||
       value instanceof Map ||
@@ -105,30 +215,50 @@ export class AuditLogService implements IAuditLogService {
       return false;
     }
 
-    // Only plain object literals or objects created with `new Object()`
+    // Only plain object literals or objects created with `new Object()`.
     return Object.getPrototypeOf(value) === Object.prototype;
   }
 
+  /**
+   * Flattens a nested plain object into a single-level object.
+   *
+   * Nested property paths are represented using dot notation.
+   * Non-plain-object values are preserved as leaf values.
+   *
+   * @param obj - Object to flatten.
+   * @param prefix - Current property path prefix.
+   * @param response - Accumulator for flattened properties.
+   * @returns Flattened object.
+   */
   private flattenObject(
     obj: Record<string, unknown>,
     prefix = '',
-    result: Record<string, unknown> = {},
+    response: Record<string, unknown> = {},
   ): Record<string, unknown> {
     for (const [key, value] of Object.entries(obj)) {
       const path = prefix ? `${prefix}.${key}` : key;
 
       if (this.isPlainObject(value)) {
-        this.flattenObject(value, path, result);
+        this.flattenObject(value, path, response);
       } else {
-        result[path] = value;
+        response[path] = value;
       }
     }
 
-    return result;
+    return response;
   }
 
+  /**
+   * Creates a single audit log entry.
+   *
+   * Applies default MongoDB insertion options, which can be overridden
+   * by the options supplied to this method.
+   *
+   * @param data - Audit log data.
+   * @returns The ID of the inserted audit log entry.
+   */
   async log(data: IData): Promise<ICreateResponse> {
-    const response = await this.database.collection('audit_logs').create({
+    const createAuditLogEntity = new CreateAuditLogEntity({
       operation_id: data.operation_id,
       entity_type: data.entity_type,
       entity_id: data.entity_id,
@@ -145,11 +275,23 @@ export class AuditLogService implements IAuditLogService {
       created_at: data.created_at,
     });
 
+    const response = await this.createRepository.handle(createAuditLogEntity.data);
+
     return {
       inserted_id: response.inserted_id,
     };
   }
 
+  /**
+   * Creates multiple audit log entries in a single bulk operation.
+   *
+   * Applies default MongoDB insertion options, which can be overridden
+   * by the options supplied to this method.
+   *
+   * @param data - Array of audit log data.
+   * @param options - Additional MongoDB bulk write options.
+   * @returns The inserted IDs and total number of inserted entries.
+   */
   async logs(data: IData[]): Promise<ICreateManyResponse> {
     const documents = data.map(item => ({
       operation_id: item.operation_id,
@@ -168,67 +310,126 @@ export class AuditLogService implements IAuditLogService {
       created_at: item.created_at,
     }));
 
-    const response = await this.database.collection('audit_logs').createMany(documents);
+    const response = await this.createManyRepository.handle(documents);
 
     return {
       inserted_ids: response.inserted_ids,
+      inserted_count: response.inserted_count,
     };
   }
 
+  /**
+   * Generates a unique operation ID.
+   *
+   * Uses UUIDv7, which includes a time-ordered component.
+   *
+   * @returns A UUIDv7 operation ID.
+   */
   generateOperationId(): string {
     return randomUUIDv7();
   }
 
+  /**
+   * Builds a change summary by comparing two object states.
+   *
+   * Nested plain objects are flattened before comparison.
+   * Ignored fields are excluded from the comparison, while redacted
+   * fields are replaced in the returned snapshots.
+   *
+   * @template T - Object type being compared.
+   * @param before - Object state before the changes.
+   * @param after - Object state after the changes.
+   * @param options - Options for ignoring and redacting fields.
+   * @param options.ignoreFields - Field paths to exclude from comparison.
+   * @param options.redactFields - Field paths to redact in snapshots.
+   * @param options.redactValue - Replacement value for redacted fields.
+   * @returns Change summary and flattened before/after snapshots.
+   */
+
+  /**
+   * Builds a change summary by comparing two object states.
+   *
+   * Nested plain objects are flattened before comparison.
+   * All changed fields are recorded, including system-managed fields.
+   * Redacted fields are replaced only in the returned snapshots.
+   *
+   * @template T - Object type being compared.
+   * @param before - Object state before the changes.
+   * @param after - Object state after the changes.
+   * @param options - Options for redacting fields.
+   * @param options.redactFields - Field paths to redact in snapshots.
+   * @param options.redactValue - Replacement value for redacted fields.
+   * @returns Change summary and flattened before/after snapshots.
+   */
   buildChanges<T extends object>(
     before: Partial<T>,
     after: Partial<T>,
     options?: {
-      ignoreFields?: string[]
-      redactFields?: string[]
-      redactValue?: unknown
+      redactFields?: readonly string[];
+      redactValue?: unknown;
     },
   ): IBuildChangesResult<T> {
-    const ignore = new Set(options?.ignoreFields ?? []);
     const redact = new Set(options?.redactFields ?? []);
     const redactValue = options?.redactValue ?? '[REDACTED]';
 
-    // Flatten objects for easy comparison
     const flatBefore = this.isPlainObject(before)
       ? this.flattenObject(before as Record<string, unknown>)
       : {};
+
     const flatAfter = this.isPlainObject(after)
       ? this.flattenObject(after as Record<string, unknown>)
       : {};
 
-    // Collect all keys from both objects
     const allKeys = new Set([
       ...Object.keys(flatBefore),
       ...Object.keys(flatAfter),
     ]);
 
+    const normalizeValue = (value: unknown): unknown => {
+      if (value instanceof Date) {
+        return value.getTime();
+      }
+
+      if (Array.isArray(value)) {
+        return value.map(normalizeValue);
+      }
+
+      if (this.isPlainObject(value)) {
+        return Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, item]) => [key, normalizeValue(item)]),
+        );
+      }
+
+      return value;
+    };
+
+    const isEqual = (a: unknown, b: unknown): boolean => {
+      return JSON.stringify(normalizeValue(a)) ===
+        JSON.stringify(normalizeValue(b));
+    };
+
     const changedFields: string[] = [];
 
-    // Compare raw values (before redaction)
     for (const key of allKeys) {
-      if (ignore.has(key)) continue;
-
-      const beforeValue = flatBefore[key];
-      const afterValue = flatAfter[key];
-
-      if (beforeValue !== afterValue) {
+      if (!isEqual(flatBefore[key], flatAfter[key])) {
         changedFields.push(key);
       }
     }
 
-    // Redact snapshot (flattened)
-    const redactSnapshot = (flat: Record<string, unknown>) => {
-      const result: Record<string, unknown> = { ...flat };
+    const redactSnapshot = (
+      flat: Record<string, unknown>,
+    ): Record<string, unknown> => {
+      const response = { ...flat };
+
       for (const key of redact) {
-        if (key in result) {
-          result[key] = redactValue;
+        if (key in response) {
+          response[key] = redactValue;
         }
       }
-      return result;
+
+      return response;
     };
 
     return {
@@ -243,19 +444,30 @@ export class AuditLogService implements IAuditLogService {
     };
   }
 
-  mergeDefined<T extends object>(
-    base: T,
-    patch: Partial<T>,
-  ): T {
-    const result: T = { ...base };
 
-    for (const key in patch) {
-      const value = patch[key];
+  /**
+   * Merges defined properties from a patch into a base object.
+   *
+   * Creates a shallow copy of the base object and applies only
+   * properties whose values are not undefined.
+   *
+   * @template T - Object type being merged.
+   * @param base - Original object.
+   * @param patch - Partial object containing updated properties.
+   * @returns A new object containing the merged properties.
+   */
+  mergeDefined<TBase extends object, TPatch extends object>(
+    base: TBase,
+    patch: TPatch,
+  ): TBase {
+    const response = { ...base } as Record<string, unknown>;
+
+    for (const [key, value] of Object.entries(patch)) {
       if (value !== undefined) {
-        result[key] = value;
+        response[key] = value;
       }
     }
 
-    return result;
+    return response as TBase;
   }
-};
+}

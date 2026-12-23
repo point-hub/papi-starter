@@ -1,20 +1,18 @@
-import type { IBaseRouterInput } from '@point-hub/papi';
-import { BaseErrorHandler } from '@point-hub/papi';
+import { errorHandlerMiddleware, type IBaseRouterInput, invalidPathMiddleware } from '@point-hub/papi';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 
 import cookieConfig from '@/config/cookie';
 import corsConfig from '@/config/cors';
 
+import { requestIdMiddleware } from './middlewares/request-id.middleware';
+import { logger } from './modules/_shared/utils/logger.utils';
 import router from './router';
 
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface IBaseAppInput extends IBaseRouterInput {}
-
-export const createApp = async (appInput: IBaseAppInput) => {
+export const createApp = async (appInput: IBaseRouterInput) => {
   const app = express();
 
   /**
@@ -64,15 +62,33 @@ export const createApp = async (appInput: IBaseAppInput) => {
   app.use('/assets', express.static('src/assets'));
 
   /**
+   * Request ID
+   *
+   * Assign a unique request ID to every incoming request.
+   * Reuse the client-provided ID from the `Request-Id` header when valid;
+   * otherwise, generate a new random ID.
+   *
+   * Must be registered before API routes so the request ID is available
+   * throughout the request lifecycle, including error handling and logging.
+   */
+  app.use(requestIdMiddleware);
+
+  /**
    * API Routes
    *
    * Here is where you can register API routes for your application.
    */
   app.use('/', await router(appInput));
 
-  app.use(BaseErrorHandler.invalidPathMiddleware);
+  app.use(invalidPathMiddleware);
 
-  app.use(BaseErrorHandler.errorHandlerMiddleware);
+  // Unhandled Error
+  app.use((err: unknown, req: Request, _res: Response, next: NextFunction) => {
+    logger.debug(err ? err.toString() : '[ERROR] Unknown Error', { module: '500', request_id: req['requestId'], data: err });
+    next(err);
+  });
+
+  app.use(errorHandlerMiddleware);
 
   return app;
 };

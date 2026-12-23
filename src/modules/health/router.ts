@@ -1,18 +1,32 @@
+import type { IBaseRouterInput } from '@point-hub/papi';
 import { Router } from 'express';
 
-import { type IBaseAppInput } from '@/app';
 import { makeController } from '@/express';
 
 import { healthController } from './controllers/index';
 
-const makeRouter = async (routerInput: IBaseAppInput): Promise<Router> => {
+/**
+ * Create the health check router.
+ *
+ * Registers the health check endpoint and attaches its controller.
+ *
+ * @param routerInput - Dependencies required to configure the router.
+ * @returns Configured Express router.
+ */
+const makeRouter = async (routerInput: IBaseRouterInput): Promise<Router> => {
   const router = Router();
 
+  /**
+   * Health check endpoint.
+   *
+   * GET /
+   */
   router.get(
     '/',
     makeController({
       controller: healthController,
-      dbConnection: routerInput.dbConnection,
+      mongoClient: routerInput.mongoClient,
+      database: routerInput.database,
     }),
   );
 
