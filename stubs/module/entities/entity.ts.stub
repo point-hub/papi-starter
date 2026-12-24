@@ -1,0 +1,50 @@
+
+import { BaseEntity } from '@/modules/_shared/entity/base.entity';
+
+/**
+ * Represents an [group_name][l] [module_name][l] document stored in the [group_name][t] [module_names][t]: collection.
+ */
+export interface I[group_name][p][module_name][p] {
+  /** Unique [group_name][l] [module_name][l] identifier. */
+  _id?: string;
+
+  /** [group_name][p][module_name][p] code. */
+  code?: string;
+
+  /** [group_name][p][module_name][p] name. */
+  name?: string;
+
+  /** Additional notes about the [group_name][l] [module_name][l]. */
+  notes?: string;
+
+  /** Indicates whether the [group_name][l] [module_name][l] is archived. */
+  is_archived?: boolean | null | undefined;
+
+  /** Date and time when the [group_name][l] [module_name][l] was created. */
+  created_at?: Date;
+
+  /** Identifier of the user who created the [group_name][l] [module_name][l]. */
+  created_by_id?: string;
+
+  /** Date and time when the [group_name][l] [module_name][l] was updated. */
+  updated_at?: Date;
+
+  /** Identifier of the user who updated the [group_name][l] [module_name][l]. */
+  updated_by_id?: string;
+}
+
+/**
+ * Represents an [group_name][l] [module_name][l] entity with normalized document data.
+ */
+export class [group_name][p][module_name][p]Entity extends BaseEntity<I[group_name][p][module_name][p]> {
+  /**
+   * Creates an [group_name][l] [module_name][l] entity and normalizes its data.
+   *
+   * @param data - [group_name][p][module_name][p] document data.
+   */
+  constructor(public data: I[group_name][p][module_name][p]) {
+    super();
+
+    this.data = this.normalize(this.data);
+  }
+}

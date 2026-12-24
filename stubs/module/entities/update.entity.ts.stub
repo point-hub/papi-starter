@@ -1,0 +1,47 @@
+import { BaseEntity } from '@/modules/_shared/entity/base.entity';
+import type { UpdateEntityData } from '@/modules/_shared/types/entity.type';
+
+import type { I[group_name][p][module_name][p] } from './entity';
+
+/** Fields that cannot be modified during updates. */
+type I[group_name][p][module_name][p]ProtectedKeys = keyof Pick<
+  I[group_name][p][module_name][p],
+  | '_id'
+  | 'created_at'
+  | 'created_by_id'
+>;
+
+/** Fields that can be set to `null` to remove them during updates. */
+type I[group_name][p][module_name][p]NullableKeys = keyof Pick<
+  I[group_name][p][module_name][p],
+  | 'notes'
+>;
+
+/**
+ * Data allowed when updating this entity.
+ *
+ * - Protected fields cannot be modified.
+ * - Nullable fields accept `null` to remove the field.
+ * - Remaining fields are optional.
+ */
+export type IUpdate[group_name][p][module_name][p] = UpdateEntityData<
+  I[group_name][p][module_name][p],
+  I[group_name][p][module_name][p]ProtectedKeys,
+  I[group_name][p][module_name][p]NullableKeys
+>;
+
+/**
+ * Entity representing [group_name][l] [module_name][l] update data and providing data normalization.
+ */
+export class Update[group_name][p][module_name][p]Entity extends BaseEntity<IUpdate[group_name][p][module_name][p]> {
+  /**
+   * Creates an [group_name][l] [module_name][l] update entity and normalizes its data.
+   *
+   * @param data - [group_name][p][module_name][p] update data used to initialize the entity.
+   */
+  constructor(public data: IUpdate[group_name][p][module_name][p]) {
+    super();
+
+    this.data = this.normalize(this.data);
+  }
+}

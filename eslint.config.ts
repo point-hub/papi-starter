@@ -12,6 +12,7 @@ export default [
       '**/coverage/**',
       '**/*.tsbuildinfo',
       '**/.env*',
+      'stubs/**',
     ],
   },
   js.configs.recommended,
