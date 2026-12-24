@@ -22,7 +22,6 @@ export const retrieveController: IController = async (controllerInput: IControll
     requestId: controllerInput.req['requestId'],
     filter: {
       name: controllerInput.req.query['name'] as string,
-      date: controllerInput.req.query['date'] as string,
     },
   });
 

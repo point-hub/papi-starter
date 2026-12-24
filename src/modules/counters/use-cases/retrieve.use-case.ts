@@ -2,7 +2,7 @@ import { BaseUseCase, type IUseCaseOutputFailed, type IUseCaseOutputSuccess } fr
 
 import { ERROR_MESSAGES } from '@/modules/_shared/constants/error.constants';
 import { logger } from '@/modules/_shared/utils/logger.utils';
-import type { ICodeGeneratorService } from '@/modules/counters/services/code-generator.service';
+import type { ICodeGeneratorService, IData } from '@/modules/counters/services/code-generator.service';
 import type { IAuthUser } from '@/modules/users/entities/entity';
 
 import type { IRetrieveManyRepository } from '../repositories/retrieve-many.repository';
@@ -12,7 +12,6 @@ export interface IInput {
   requestId: string
   filter: {
     name: string
-    date: string
   }
 }
 
@@ -55,12 +54,12 @@ export class RetrieveUseCase extends BaseUseCase<IInput, IDeps, ISuccessData> {
       return this.fail({ code: 404, message: ERROR_MESSAGES.NOT_FOUND });
     }
 
-    const data = {
+    const data: IData = {
       name: response.data[0].name,
       template: response.data[0].template,
       seq: response.data[0].seq,
       seq_pad: response.data[0].seq_pad,
-      date: input.filter.date,
+      date: new Date(),
     };
 
     log.debug('Generate a value of selected template.');

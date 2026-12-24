@@ -113,11 +113,8 @@ export class RetrieveManyRepository implements IRetrieveManyRepository {
       });
     }
 
-    // Filter specific field
-    MongoQueryBuilder.addRegexFilter(filters, 'name', query?.['search.name']);
-
     // Filter exact field
-    MongoQueryBuilder.addExactFilter(filters, 'name', query?.['filter.gender']);
+    MongoQueryBuilder.addExactFilter(filters, 'name', MongoQueryBuilder.getQueryValue(query, 'filter.name'));
 
     return filters.length > 0 ? [{ $match: { $and: filters } }] : [];
   }

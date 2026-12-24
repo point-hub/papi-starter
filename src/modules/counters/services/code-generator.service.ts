@@ -15,7 +15,7 @@ export interface IData {
   /** Minimum number of digits for the sequence number, padded with leading zeros. */
   seq_pad: number
   /** Date used to generate date-related placeholders. */
-  date: string
+  date: Date
 }
 
 /**

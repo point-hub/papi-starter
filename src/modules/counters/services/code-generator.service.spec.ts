@@ -92,7 +92,7 @@ describe('CodeGeneratorService', () => {
         template: 'INV-<seq>/<mm>/<yyyy>',
         seq: 9,
         seq_pad: 4,
-        date: '2026-02-15T12:00:00.000Z',
+        date: new Date('2026-02-15T12:00:00.000Z'),
       });
 
       expect(response).toBe('INV-0010/2/2026');
@@ -104,7 +104,7 @@ describe('CodeGeneratorService', () => {
         template: '<seq>-<seq>-<yyyy>-<yyyy>',
         seq: 9,
         seq_pad: 4,
-        date: '2026-02-15T12:00:00.000Z',
+        date: new Date('2026-02-15T12:00:00.000Z'),
       });
 
       expect(response).toBe('0010-0010-2026-2026');
@@ -116,7 +116,7 @@ describe('CodeGeneratorService', () => {
         template: 'INVOICE',
         seq: 9,
         seq_pad: 4,
-        date: '2026-02-15T12:00:00.000Z',
+        date: new Date('2026-02-15T12:00:00.000Z'),
       });
 
       expect(response).toBe('INVOICE');
