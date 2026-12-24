@@ -1,8 +1,6 @@
 import { type IPagination, type IPipeline, type IQuery, MongoQueryBuilder, MongoService } from '@point-hub/papi';
 import { type AggregateOptions, type Db } from 'mongodb';
 
-import { logger } from '@/modules/_shared/utils/logger.utils';
-
 import { AUDIT_LOGS_MODULE } from '../constants';
 import type { IRetrieveOutput } from './retrieve.repository';
 
