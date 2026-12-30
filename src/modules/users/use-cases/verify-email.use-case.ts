@@ -89,14 +89,17 @@ export class VerifyEmailUseCase extends BaseUseCase<IInput, IDeps, ISuccessData>
       return this.fail({ code: 404, message: ERROR_MESSAGES.NOT_FOUND });
     }
 
-    log.debug('Validate email uniqueness across all users.');
-    const uniqueEmailErrors = await this.deps.uniqueValidationService.validate(
-      USERS_MODULE.COLLECTION,
-      { email: entry.email },
-    );
-    if (uniqueEmailErrors) {
-      log.error('Unique field validation failed.');
-      return this.fail({ code: 422, message: ERROR_MESSAGES.VALIDATION_FAILED, errors: uniqueEmailErrors });
+    // Only new updated email need to check the uniqueness because the email is inside an array
+    if ((existingRecord.email_verifications?.length ?? 0) > 1) {
+      log.debug('Validate email uniqueness across all users.');
+      const uniqueEmailErrors = await this.deps.uniqueValidationService.validate(
+        USERS_MODULE.COLLECTION,
+        { email: entry.email },
+      );
+      if (uniqueEmailErrors) {
+        log.error('Unique field validation failed.');
+        return this.fail({ code: 422, message: ERROR_MESSAGES.VALIDATION_FAILED, errors: uniqueEmailErrors });
+      }
     }
 
     log.debug("Mark the user's email as verified in the repository.");
